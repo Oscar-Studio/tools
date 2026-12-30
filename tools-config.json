@@ -148,6 +148,23 @@
         "通用"
       ],
       "demoFile": "scientific-calculator/index.html"
+    },
+    {
+      "id": "unit-converter",
+      "name": "单位转换器",
+      "description": "长度、货币、时间、面积、温度等 18 类单位双向换算。搜索单位，即时对照多种结果，支持复制。",
+      "tags": [
+        "工具",
+        "计算",
+        "换算",
+        "汇率"
+      ],
+      "icon": "📏",
+      "featured": true,
+      "subject": [
+        "通用"
+      ],
+      "demoFile": "unit-converter/index.html"
     }
   ]
 }

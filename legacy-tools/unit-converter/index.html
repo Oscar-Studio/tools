@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>单位转换器 · 长度、货币、面积、时间换算 | Oscar Studio</title>
+<meta name="description" content="在线单位转换器，支持货币、时间、面积、长度、重量、温度、体积、速度等 18 类单位，双向输入，即时查看多种换算结果。">
+<link rel="canonical" href="https://tools.oscarstudio.cn/unit-converter/">
+<link rel="icon" href="/favicon.ico">
+<script>
+try { document.documentElement.dataset.theme = localStorage.getItem('oscar-theme') } catch {}
+if (!['dark','light'].includes(document.documentElement.dataset.theme))
+  document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+</script>
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<header><a href="/">←　工具集</a><b>Oscar Studio</b><button id="theme" aria-label="切换主题">◐</button></header>
+<main>
+<div class="title"><h1>单位转换器</h1><button id="find"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>搜索单位 <kbd>/</kbd></button></div>
+<nav aria-label="换算类别"></nav>
+<section aria-label="双向换算">
+<div class="pair">
+<div class="side">
+<button class="unit" aria-label="选择左侧单位"></button>
+<div class="number"><input aria-label="左侧数值" inputmode="decimal" autocomplete="off" value="1" placeholder="0"><button class="copy" aria-label="复制左侧数值"></button></div>
+</div>
+<button id="swap" title="交换单位和数值" aria-label="交换单位和数值"><svg viewBox="0 0 24 24"><path d="M3 8h18l-5-5M21 16H3l5 5"/></svg></button>
+<div class="side">
+<button class="unit" aria-label="选择右侧单位"></button>
+<div class="number"><input aria-label="右侧数值" inputmode="decimal" autocomplete="off" placeholder="0"><button class="copy" aria-label="复制右侧数值"></button></div>
+</div>
+</div>
+<div class="info"><span id="ratio" role="status"></span><select id="precision" aria-label="结果有效数字"><option value="4">4 位有效数字</option><option value="8" selected>8 位有效数字</option><option value="12">12 位有效数字</option></select><button id="sign" aria-label="切换正负号">±</button><button id="clear">清空</button></div>
+</section>
+<p id="rates" hidden><span></span> · <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener">ExchangeRate-API</a> · 仅供参考 <button>刷新</button></p>
+<div class="title"><h2>更多换算</h2><small>点击切换目标单位</small></div>
+<div id="others"></div>
+<p id="note"></p>
+</main>
+<dialog aria-label="选择单位">
+<form method="dialog"><input id="query" type="search" placeholder="搜索类别、单位或符号" aria-label="搜索单位" autocomplete="off"><button aria-label="关闭" type="button">✕</button></form>
+<div id="list"></div>
+</dialog>
+<div id="toast" role="status"></div>
+</body></html>
