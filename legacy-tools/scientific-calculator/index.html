@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="description" content="在线科学计算器：自动配对括号、实时预览，支持角度制切换、科学函数、记忆寄存器和计算历史。全部本地运行，不上传数据。">
+  <link rel="canonical" href="https://tools.oscarstudio.cn/scientific-calculator/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Oscar Studio 实用工具">
+  <meta property="og:title" content="科学计算器 在线工具 | Oscar Studio 实用工具">
+  <meta property="og:description" content="在线科学计算器：自动配对括号、实时预览，支持角度制切换、科学函数、记忆寄存器和计算历史。全部本地运行，不上传数据。">
+  <meta property="og:url" content="https://tools.oscarstudio.cn/scientific-calculator/">
+  <meta property="og:image" content="https://tools.oscarstudio.cn/logo.png">
+  <meta name="view-transition" content="same-origin">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>科学计算器 在线工具 | Oscar Studio 实用工具</title>
+  <link rel="icon" href="/favicon.ico" type="image/x-icon">
+  <link rel="stylesheet" href="./calculator.css">
+  <script>
+    // 渲染前应用主题，避免闪烁（与 codec 一致）
+    (function() {
+      try {
+        var t = localStorage.getItem('oscar-theme');
+        var resolved;
+        if (t === 'light' || t === 'dark') {
+          resolved = t;
+        } else {
+          resolved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.setAttribute('data-theme', resolved);
+      } catch (e) { /* ignore */ }
+    })();
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="back-link" href="/" aria-label="返回工具首页">
+      <span aria-hidden="true">←</span>
+      <span>工具集</span>
+    </a>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">🧮</span>
+      <span>科学计算器</span>
+      <span class="beta">CALC LAB</span>
+    </div>
+    <div class="top-actions">
+      <button class="icon-button" id="themeBtn" type="button" aria-label="切换主题" title="切换主题">☼</button>
+    </div>
+  </header>
+
+  <main class="workspace" id="workspace">
+    <header class="workspace-heading">
+        <h1>科学计算器</h1>
+        <button type="button" class="toolbar-button" id="history-toggle" aria-expanded="false" aria-controls="history-panel">
+            <span class="clock-icon" aria-hidden="true"></span>历史记录
+        </button>
+    </header>
+
+    <div class="workspace-grid">
+        <section class="calculator" aria-label="计算区">
+            <div class="screen">
+                <div class="screen-toolbar">
+                    <label for="expression">算式</label>
+                    <span id="brackets"></span>
+                    <button type="button" class="screen-action" id="keyboard" aria-pressed="false" hidden>键盘</button>
+                </div>
+                <input type="text" id="expression" spellcheck="false" autocomplete="off" autocapitalize="off"
+                    enterkeyhint="done" aria-describedby="feedback brackets" placeholder="0">
+                <div class="screen-result">
+                    <div class="readout">
+                        <span id="result-label">结果</span>
+                        <output id="result" for="expression" aria-live="off">0</output>
+                    </div>
+                    <div class="result-actions">
+                        <button type="button" class="screen-action" id="speak" title="朗读结果或算式" aria-label="朗读">朗读</button>
+                        <button type="button" class="screen-action" id="copy" title="复制结果" aria-label="复制结果" disabled>复制</button>
+                    </div>
+                </div>
+                <p id="feedback" role="status" aria-live="polite"></p>
+                <span id="announcement" class="visually-hidden" role="status"></span>
+            </div>
+
+            <div class="controls" id="controls">
+                <div class="settings">
+                    <div class="angle-switch" role="group" aria-label="角度单位">
+                        <button type="button" data-angle="DEG" title="角度制" aria-label="度 DEG" aria-pressed="true">DEG</button>
+                        <button type="button" data-angle="RAD" title="弧度制" aria-label="弧度 RAD" aria-pressed="false">RAD</button>
+                        <button type="button" data-angle="GRAD" title="百分度制" aria-label="百分度 GRAD" aria-pressed="false">GRAD</button>
+                    </div>
+                    <span class="memory-value" id="memory-value"></span>
+                    <button type="button" class="compact-key" id="scientific-format" data-action="scientific" title="切换科学计数法显示" aria-pressed="false">F–E</button>
+                </div>
+                <div class="memory" role="group" aria-label="记忆寄存器">
+                    <button type="button" data-action="memory-clear" title="清除记忆" aria-label="MC 清除记忆">MC</button>
+                    <button type="button" data-action="memory-recall" title="调用记忆" aria-label="MR 调用记忆">MR</button>
+                    <button type="button" data-action="memory-add" title="加到记忆" aria-label="M+ 加到记忆">M+</button>
+                    <button type="button" data-action="memory-subtract" title="从记忆减去" aria-label="M− 从记忆减去">M−</button>
+                    <button type="button" data-action="memory-store" title="存入记忆" aria-label="MS 存入记忆">MS</button>
+                </div>
+
+                <div class="function-keys" role="group" aria-label="科学按键">
+                    <button type="button" class="key shift-key" data-action="shift" aria-label="2nd 第二功能" aria-pressed="false">2nd</button>
+                    <button type="button" class="key layer-key" data-layer-key="0"></button>
+                    <button type="button" class="key layer-key" data-layer-key="1"></button>
+                    <button type="button" class="key layer-key" data-layer-key="2"></button>
+                    <button type="button" class="key layer-key" data-layer-key="3"></button>
+                    <button type="button" class="key layer-key" data-layer-key="4"></button>
+                    <button type="button" class="key layer-key" data-layer-key="5"></button>
+                    <button type="button" class="key layer-key" data-layer-key="6"></button>
+                    <button type="button" class="key layer-key" data-layer-key="7"></button>
+                    <button type="button" class="key layer-key" data-layer-key="8"></button>
+                    <button type="button" class="key layer-key" data-layer-key="9"></button>
+                    <button type="button" class="key layer-key" data-layer-key="10"></button>
+                    <button type="button" class="key" data-insert="π" aria-label="π 圆周率">π</button>
+                    <button type="button" class="key" data-insert="e" aria-label="e 自然常数">e</button>
+                    <button type="button" class="key" data-action="exponent" title="输入科学计数法指数，例如 2 EXP 3 = 2000">EXP</button>
+                    <button type="button" class="key layer-key" data-layer-key="11"></button>
+                    <button type="button" class="key layer-key" data-layer-key="12"></button>
+                    <button type="button" class="key" data-insert="," title="参数分隔符" aria-label="逗号">,</button>
+                </div>
+
+                <div class="number-keys" role="group" aria-label="数字与基础运算">
+                    <button type="button" class="key control-key" data-insert="(" aria-label="左括号">(</button>
+                    <button type="button" class="key control-key" data-insert=")" aria-label="右括号">)</button>
+                    <button type="button" class="key control-key" data-action="clear-entry" title="清除当前项 · Delete">CE</button>
+                    <button type="button" class="key control-key" data-action="clear" title="清空算式 · Esc">AC</button>
+                    <button type="button" class="key control-key" data-action="backspace" aria-label="退格" title="退格">⌫</button>
+
+                    <button type="button" class="key digit" data-insert="7">7</button>
+                    <button type="button" class="key digit" data-insert="8">8</button>
+                    <button type="button" class="key digit" data-insert="9">9</button>
+                    <button type="button" class="key operator-key" data-insert="÷" aria-label="除">÷</button>
+                    <button type="button" class="key operator-key" data-insert="%" aria-label="百分号">%</button>
+
+                    <button type="button" class="key digit" data-insert="4">4</button>
+                    <button type="button" class="key digit" data-insert="5">5</button>
+                    <button type="button" class="key digit" data-insert="6">6</button>
+                    <button type="button" class="key operator-key" data-insert="×" aria-label="乘">×</button>
+                    <button type="button" class="key operator-key" data-insert=" mod " title="取余" aria-label="mod 取余">mod</button>
+
+                    <button type="button" class="key digit" data-insert="1">1</button>
+                    <button type="button" class="key digit" data-insert="2">2</button>
+                    <button type="button" class="key digit" data-insert="3">3</button>
+                    <button type="button" class="key operator-key" data-insert="−" aria-label="减">−</button>
+                    <button type="button" class="key operator-key" data-insert="Ans" title="上次计算的答案" aria-label="Ans 上次答案">Ans</button>
+
+                    <button type="button" class="key digit" data-action="sign" aria-label="切换正负号">±</button>
+                    <button type="button" class="key digit" data-insert="0">0</button>
+                    <button type="button" class="key digit" data-insert="." aria-label="小数点">.</button>
+                    <button type="button" class="key operator-key" data-insert="+" aria-label="加">+</button>
+                    <button type="button" class="key equal-key" data-action="equals" aria-label="等于">=</button>
+                </div>
+            </div>
+        </section>
+
+        <aside class="history" id="history-panel" aria-labelledby="history-title" hidden>
+            <header class="history-heading">
+                <h2 id="history-title" tabindex="-1">历史记录</h2>
+                <div class="history-actions">
+                    <button type="button" class="toolbar-button" id="clear-history" disabled>清空</button>
+                    <button type="button" class="toolbar-button history-close" id="history-close">收起</button>
+                </div>
+            </header>
+            <p class="history-empty" id="history-empty">完成计算后，算式和结果会显示在这里。</p>
+            <ol id="history-list"></ol>
+            <p class="history-hint">点击记录，取回算式继续编辑。</p>
+        </aside>
+    </div>
+    <footer class="keyboard-help" aria-label="键盘快捷键">
+        <span><kbd>Enter</kbd> 计算</span>
+        <span><kbd>Esc</kbd> 清空</span>
+        <span><kbd>←</kbd><kbd>→</kbd> 移动光标</span>
+    </footer>
+  </main>
+  <footer class="site-footer"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">粤ICP备2026012488号-1</a></footer>
+
+  <script>
+    // 主题切换（与 codec / qrcode 一致）：data-theme + oscar-theme
+    (function () {
+      var btn = document.getElementById('themeBtn');
+      function syncIcon() {
+        if (btn) btn.textContent = document.documentElement.getAttribute('data-theme') === 'dark' ? '☾' : '☼';
+      }
+      syncIcon();
+      if (btn) btn.addEventListener('click', function () {
+        var cur = document.documentElement.getAttribute('data-theme') || 'light';
+        var next = cur === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        try { localStorage.setItem('oscar-theme', next); } catch (e) { /* ignore */ }
+        syncIcon();
+      });
+    })();
+  </script>
+  <script type="module" src="./calculator.js"></script>
+</body>
+</html>

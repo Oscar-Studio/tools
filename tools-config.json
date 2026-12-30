@@ -132,6 +132,22 @@
       "icon": "(๑•̀ㅂ•́)و✧",
       "featured": true,
       "demoFile": "kaomoji/index.html"
+    },
+    {
+      "id": "scientific-calculator",
+      "name": "科学计算器",
+      "description": "自动配对括号、实时预览，支持 DEG/RAD/GRAD、科学函数、记忆寄存器和计算历史。全部本地运行，不上传数据。",
+      "tags": [
+        "工具",
+        "计算",
+        "数学"
+      ],
+      "icon": "🧮",
+      "featured": true,
+      "subject": [
+        "通用"
+      ],
+      "demoFile": "scientific-calculator/index.html"
     }
   ]
 }
