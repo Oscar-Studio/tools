@@ -3,10 +3,10 @@
 // 触发时机：登录后、且 localStorage 有数据、且云端无数据
 // =====================================================
 
-import { isLoggedIn } from './auth.js?v=2026-12-31c';
-import { loadLocal } from './storage.js?v=2026-12-31c';
-import { pushDebounced, pushNow } from './sync.js?v=2026-12-31c';
-import { getState } from './store.js?v=2026-12-31c';
+import { isLoggedIn } from './auth.js?v=2026-12-31d';
+import { loadLocal } from './storage.js?v=2026-12-31d';
+import { pushDebounced, pushNow } from './sync.js?v=2026-12-31d';
+import { getState } from './store.js?v=2026-12-31d';
 
 export async function maybePromptImport() {
     if (!isLoggedIn()) return;

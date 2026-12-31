@@ -114,6 +114,26 @@ if (existsSync(DICT_COMP_SRC)) {
   missing++;
 }
 
+// exFAT 等非原生文件系统上，macOS 会给新建文件生成 ._* AppleDouble 伴随文件。
+// 这里在 prebuild 结束时清掉，否则 vite-plugin-static-copy 会把它们一起复制并 chmod 失败。
+async function removeAppleDouble(dir) {
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const p = join(dir, entry.name);
+    if (entry.name.startsWith('._')) {
+      await rm(p, { recursive: true, force: true });
+    } else if (entry.isDirectory()) {
+      await removeAppleDouble(p);
+    }
+  }
+}
+await removeAppleDouble(DEST_BASE);
+
 if (missing > 0 && missing === PKGS.length) {
   console.error('copy-zxcvbn-ts: no packages found, exiting 1');
   process.exit(1);

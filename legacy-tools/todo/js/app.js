@@ -9,13 +9,13 @@
 //        只加一部分会出现两份 render.js，drag.js 拿到的那份 ui 还是空的，
 //        initDrag() 抛错会中断 init()，主题/通知/同步全失效。
 //     2) 部署时把 index.html 与全部 import 的版本号一起改。
-//   当前版本：2026-12-31c
+//   当前版本：2026-12-31d
 // =====================================================
 
-import { subscribe, replaceState, getState, setTheme, updateTask } from './store.js?v=2026-12-31c';
-import { initRender, render, flushText } from './render.js?v=2026-12-31c';
-import { initDrag } from './drag.js?v=2026-12-31c';
-import { getToken, isLoggedIn, onLoginChange, loginRedirect } from './auth.js?v=2026-12-31c';
+import { subscribe, replaceState, getState, setTheme, updateTask } from './store.js?v=2026-12-31d';
+import { initRender, render, flushText } from './render.js?v=2026-12-31d';
+import { initDrag } from './drag.js?v=2026-12-31d';
+import { getToken, isLoggedIn, onLoginChange, loginRedirect } from './auth.js?v=2026-12-31d';
 import {
     pull,
     pushDebounced,
@@ -24,14 +24,14 @@ import {
     unsent,
     clearMarker,
     onSyncStatus,
-} from './sync.js?v=2026-12-31c';
-import { maybePromptImport } from './migrate.js?v=2026-12-31c';
+} from './sync.js?v=2026-12-31d';
+import { maybePromptImport } from './migrate.js?v=2026-12-31d';
 import {
     initReminder,
     getNotificationPermission,
     requestNotificationPermission,
-} from './reminder.js?v=2026-12-31c';
-import { loadReminderPrefs, getReminderPrefs, initReminderSettings } from './settings.js?v=2026-12-31c';
+} from './reminder.js?v=2026-12-31d';
+import { loadReminderPrefs, getReminderPrefs, initReminderSettings } from './settings.js?v=2026-12-31d';
 
 // ============ 抓取 DOM ============
 

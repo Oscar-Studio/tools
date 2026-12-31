@@ -444,4 +444,244 @@ check('下午3:30（数字与冒号间空格）', () => {
     assert.equal(r.time, '15:30');
 });
 
+// ============ 扩展：中文自然语言 / 时间 ============
+check('今晚8点 开会', () => {
+    const r = parseDateExpression('今晚8点 开会', TODAY);
+    assert.equal(r.date, ISO(2026, 9, 4));
+    assert.equal(r.time, '20:00');
+    assert.equal(r.remaining, '开会');
+});
+
+check('明晚8点 / 明早7点', () => {
+    const a = parseDateExpression('明晚8点 看剧', TODAY);
+    assert.equal(a.date, ISO(2026, 9, 5));
+    assert.equal(a.time, '20:00');
+    assert.equal(a.remaining, '看剧');
+    const b = parseDateExpression('明早7点 跑步', TODAY);
+    assert.equal(b.date, ISO(2026, 9, 5));
+    assert.equal(b.time, '07:00');
+});
+
+check('中文数字小时与扩展时段', () => {
+    assert.equal(parseDateExpression('上午十点 开会', TODAY).time, '10:00');
+    assert.equal(parseDateExpression('下午两点半 面试', TODAY).time, '14:30');
+    assert.equal(parseDateExpression('晚上八点 看剧', TODAY).time, '20:00');
+    assert.equal(parseDateExpression('傍晚6点 下班', TODAY).time, '18:00');
+    assert.equal(parseDateExpression('深夜2点 值班', TODAY).time, '02:00');
+    assert.equal(parseDateExpression('凌晨0点 值班', TODAY).time, '00:00');
+    assert.equal(parseDateExpression('中午一点 午饭', TODAY).time, '13:00');
+});
+
+check('N点一刻 / 三刻 / 十五分 / 整', () => {
+    assert.equal(parseDateExpression('下午三点一刻', TODAY).time, '15:15');
+    assert.equal(parseDateExpression('下午三点三刻', TODAY).time, '15:45');
+    assert.equal(parseDateExpression('下午三点十五分', TODAY).time, '15:15');
+    assert.equal(parseDateExpression('下午3点整', TODAY).time, '15:00');
+    assert.equal(parseDateExpression('下午3点15 开会', TODAY).time, '15:15');
+});
+
+check('正式 24h 写法：15时30分 / 9时30分 / 15点30分', () => {
+    assert.equal(parseDateExpression('15时30分 开会', TODAY).time, '15:30');
+    assert.equal(parseDateExpression('9时30分 开会', TODAY).time, '09:30');
+    assert.equal(parseDateExpression('15点30分 开会', TODAY).time, '15:30');
+    assert.equal(parseDateExpression('15点 开会', TODAY).time, '15:00');
+});
+
+check('中文相对时间扩展', () => {
+    assert.equal(parseDateExpression('一个半小时后 出门', NOW).time, '16:00');
+    assert.equal(parseDateExpression('两个半小时后 出门', NOW).time, '17:00');
+    assert.equal(parseDateExpression('1小时30分钟后 出门', NOW).time, '16:00');
+    assert.equal(parseDateExpression('10分后 出门', NOW).time, '14:40');
+    assert.equal(parseDateExpression('一刻钟后 出门', NOW).time, '14:45');
+});
+
+check('中文日期扩展：周 / 月 / 年', () => {
+    assert.equal(parseDateExpression('下下周一 提交', TODAY).date, ISO(2026, 9, 21));
+    assert.equal(parseDateExpression('上周三 报销', TODAY).date, ISO(2026, 9, 2));
+    assert.equal(parseDateExpression('周1 开会', TODAY).date, ISO(2026, 9, 7));
+    assert.equal(parseDateExpression('星期天 爬山', TODAY).date, ISO(2026, 9, 6));
+    assert.equal(parseDateExpression('下周末 露营', TODAY).date, ISO(2026, 9, 12));
+    assert.equal(parseDateExpression('下下周末 露营', TODAY).date, ISO(2026, 9, 19));
+    assert.equal(parseDateExpression('下周 交', TODAY).date, ISO(2026, 9, 11));
+    assert.equal(parseDateExpression('下下 周 交'.replace(' ', ''), TODAY).date, ISO(2026, 9, 18));
+});
+
+check('月日 / 月末 / 年底', () => {
+    assert.equal(parseDateExpression('下个月15号 交房租', TODAY).date, ISO(2026, 10, 15));
+    assert.equal(parseDateExpression('本月20号 发工资', TODAY).date, ISO(2026, 9, 20));
+    assert.equal(parseDateExpression('15号 交房租', TODAY).date, ISO(2026, 9, 15));
+    assert.equal(parseDateExpression('15号 交房租', new Date(2026, 8, 20)).date, ISO(2026, 10, 15));
+    assert.equal(parseDateExpression('本月底 报销', TODAY).date, ISO(2026, 9, 30));
+    assert.equal(parseDateExpression('下月末 交', TODAY).date, ISO(2026, 10, 31));
+    assert.equal(parseDateExpression('年底 总结', TODAY).date, ISO(2026, 12, 31));
+    assert.equal(parseDateExpression('明年底 复盘', TODAY).date, ISO(2027, 12, 31));
+    assert.equal(parseDateExpression('2026年底 总结', TODAY).date, ISO(2026, 12, 31));
+});
+
+check('中文月份全称与年份偏移', () => {
+    assert.equal(parseDateExpression('明年3月5日 交报告', TODAY).date, ISO(2027, 3, 5));
+    assert.equal(parseDateExpression('二〇二六年九月四日 提交', TODAY).date, ISO(2026, 9, 4));
+    assert.equal(parseDateExpression('九月四日 开会', TODAY).date, ISO(2026, 9, 4));
+    assert.equal(parseDateExpression('一月五号 续费', TODAY).date, ISO(2027, 1, 5));
+    assert.equal(parseDateExpression('十二月二十五日 圣诞', TODAY).date, ISO(2026, 12, 25));
+});
+
+check('中文相对日期扩展', () => {
+    assert.equal(parseDateExpression('一周后 交', TODAY).date, ISO(2026, 9, 11));
+    assert.equal(parseDateExpression('两个星期后 交', TODAY).date, ISO(2026, 9, 18));
+    assert.equal(parseDateExpression('三个月后 交', TODAY).date, ISO(2026, 12, 4));
+    assert.equal(parseDateExpression('半个月后 交', TODAY).date, ISO(2026, 9, 19));
+    assert.equal(parseDateExpression('半年后 交', TODAY).date, ISO(2027, 3, 4));
+    assert.equal(parseDateExpression('一年半后 交', TODAY).date, ISO(2028, 3, 4));
+    assert.equal(parseDateExpression('3日内 交', TODAY).date, ISO(2026, 9, 7));
+    assert.equal(parseDateExpression('明天之前 交', TODAY).remaining, '交');
+});
+
+check('日期片段不该误吃：3号楼 / 时间范围', () => {
+    assert.equal(parseDateExpression('3号楼 维修', TODAY).matched, false);
+    const r = parseDateExpression('下午3-5点 开会', TODAY);
+    assert.equal(r.date, null);
+    assert.equal(r.time, '15:00');
+    assert.equal(r.remaining, '开会');
+    assert.equal(parseDateExpression('上午9点至11点 培训', TODAY).time, '09:00');
+});
+
+check('全角数字与冒号', () => {
+    assert.equal(parseDateExpression('下午３：３０ 开会', TODAY).time, '15:30');
+    assert.equal(parseDateExpression('１５：３０ 开会', TODAY).time, '15:30');
+    assert.equal(parseDateExpression('３ｐｍ 开会', TODAY).time, '15:00');
+});
+
+// ============ 扩展：英文日期 ============
+check('英文自然日与时段', () => {
+    assert.equal(parseDateExpression('tomorrow 3pm meeting', TODAY).date, ISO(2026, 9, 5));
+    assert.equal(parseDateExpression('tomorrow 3pm meeting', TODAY).time, '15:00');
+    assert.equal(parseDateExpression('tomorrow 3pm meeting', TODAY).remaining, 'meeting');
+    assert.equal(parseDateExpression('tomorrow morning 8am', TODAY).remaining, '');
+    assert.equal(parseDateExpression('tomorrow at 8am', TODAY).time, '08:00');
+    assert.equal(parseDateExpression('tonight at 8', TODAY).time, '20:00');
+    assert.equal(parseDateExpression('tonight at 8', TODAY).remaining, '');
+    assert.equal(parseDateExpression('tomorrow afternoon at 3', TODAY).time, '15:00');
+    assert.equal(parseDateExpression('day after tomorrow', TODAY).date, ISO(2026, 9, 6));
+    assert.equal(parseDateExpression('yesterday 5pm', TODAY).date, ISO(2026, 9, 3));
+});
+
+check('英文月份写法', () => {
+    const a = parseDateExpression('Sep 4 3pm', TODAY);
+    assert.equal(a.date, ISO(2026, 9, 4));
+    assert.equal(a.time, '15:00');
+    assert.equal(parseDateExpression('September 4th, 2026 review', TODAY).date, ISO(2026, 9, 4));
+    assert.equal(parseDateExpression('September 4th, 2026 review', TODAY).remaining, 'review');
+    const b = parseDateExpression('4th of September 2026 exam', TODAY);
+    assert.equal(b.date, ISO(2026, 9, 4));
+    assert.equal(b.remaining, 'exam');
+    assert.equal(parseDateExpression('Fri, Sep 4 meeting', TODAY).remaining, 'meeting');
+    assert.equal(parseDateExpression('4 Sep meeting', TODAY).date, ISO(2026, 9, 4));
+    assert.equal(parseDateExpression('September the 4th, 2026 exam', TODAY).date, ISO(2026, 9, 4));
+});
+
+check('英文数字日期与紧凑写法', () => {
+    assert.equal(parseDateExpression('09/04/2026 3pm', TODAY).date, ISO(2026, 9, 4));
+    assert.equal(parseDateExpression('09/04/2026 3pm', TODAY).time, '15:00');
+    assert.equal(parseDateExpression('20260904 deadline', TODAY).date, ISO(2026, 9, 4));
+    assert.equal(parseDateExpression('03052026', TODAY).date, ISO(2026, 3, 5));
+});
+
+check('英文相对偏移', () => {
+    assert.equal(parseDateExpression('next Monday 9am', TODAY).date, ISO(2026, 9, 14));
+    assert.equal(parseDateExpression('next Monday 9am', TODAY).time, '09:00');
+    assert.equal(parseDateExpression('this Friday 2pm', TODAY).date, ISO(2026, 9, 11));
+    assert.equal(parseDateExpression('in 3 days submit', TODAY).date, ISO(2026, 9, 7));
+    assert.equal(parseDateExpression('in two weeks trip', TODAY).date, ISO(2026, 9, 18));
+    assert.equal(parseDateExpression('in a month renew', TODAY).date, ISO(2026, 10, 4));
+    assert.equal(parseDateExpression('in a year renew', TODAY).date, ISO(2027, 9, 4));
+    assert.equal(parseDateExpression('3 days from now', TODAY).date, ISO(2026, 9, 7));
+    assert.equal(parseDateExpression('in a couple of days', TODAY).date, ISO(2026, 9, 6));
+    assert.equal(parseDateExpression('2 weeks later', TODAY).date, ISO(2026, 9, 18));
+    assert.equal(parseDateExpression('3 days ago', TODAY).date, ISO(2026, 9, 1));
+    assert.equal(parseDateExpression('next week report', TODAY).date, ISO(2026, 9, 11));
+    assert.equal(parseDateExpression('next month rent', TODAY).date, ISO(2026, 10, 4));
+    assert.equal(parseDateExpression('next year review', TODAY).date, ISO(2027, 9, 4));
+    assert.equal(parseDateExpression('end of month report', TODAY).date, ISO(2026, 9, 30));
+    assert.equal(parseDateExpression('end of next month rent', TODAY).date, ISO(2026, 10, 31));
+    assert.equal(parseDateExpression('this weekend camping', TODAY).date, ISO(2026, 9, 5));
+    assert.equal(parseDateExpression('next weekend trip', TODAY).date, ISO(2026, 9, 12));
+});
+
+check('英文星期 + prep + 时段', () => {
+    const a = parseDateExpression('on Wednesday by 5pm', TODAY);
+    assert.equal(a.date, ISO(2026, 9, 9));
+    assert.equal(a.time, '17:00');
+    assert.equal(a.remaining, '');
+    const b = parseDateExpression('Monday morning 8am', TODAY);
+    assert.equal(b.date, ISO(2026, 9, 7));
+    assert.equal(b.time, '08:00');
+    assert.equal(b.remaining, '');
+    assert.equal(parseDateExpression('Friday at noon', TODAY).time, '12:00');
+});
+
+// ============ 扩展：英文时间 ============
+check('英文 am/pm 与 a.m./p.m.', () => {
+    assert.equal(parseDateExpression('3pm', TODAY).time, '15:00');
+    assert.equal(parseDateExpression('3 pm', TODAY).time, '15:00');
+    assert.equal(parseDateExpression('3:30 p.m.', TODAY).time, '15:30');
+    assert.equal(parseDateExpression('3.30pm', TODAY).time, '15:30');
+    assert.equal(parseDateExpression('at 12am', TODAY).time, '00:00');
+    assert.equal(parseDateExpression('at 12pm', TODAY).time, '12:00');
+});
+
+check('英文 clock 短语', () => {
+    assert.equal(parseDateExpression('3 o\'clock pm', TODAY).time, '15:00');
+    assert.equal(parseDateExpression('half past 3', TODAY).time, '03:30');
+    assert.equal(parseDateExpression('quarter to 4 pm', TODAY).time, '15:45');
+    assert.equal(parseDateExpression('quarter past 3', TODAY).time, '03:15');
+    assert.equal(parseDateExpression('3 in the afternoon', TODAY).time, '15:00');
+    assert.equal(parseDateExpression('at 3 in the afternoon', TODAY).time, '15:00');
+    assert.equal(parseDateExpression('3:30 in the evening', TODAY).time, '15:30');
+});
+
+check('noon / midnight / at HH:MM', () => {
+    assert.equal(parseDateExpression('noon', TODAY).time, '12:00');
+    assert.equal(parseDateExpression('midnight', TODAY).time, '00:00');
+    assert.equal(parseDateExpression('12 noon', TODAY).time, '12:00');
+    assert.equal(parseDateExpression('by noon', TODAY).remaining, '');
+    assert.equal(parseDateExpression('at 15:30', TODAY).time, '15:30');
+    assert.equal(parseDateExpression('at 3', TODAY).time, '03:00');
+    assert.equal(parseDateExpression('at 3 files review', TODAY).matched, false);
+});
+
+check('英文相对时间', () => {
+    assert.equal(parseDateExpression('in 5 minutes', NOW).time, '14:35');
+    assert.equal(parseDateExpression('in 30 mins', NOW).time, '15:00');
+    assert.equal(parseDateExpression('in 2 hours', NOW).time, '16:30');
+    assert.equal(parseDateExpression('in an hour', NOW).time, '15:30');
+    assert.equal(parseDateExpression('in half an hour', NOW).time, '15:00');
+    assert.equal(parseDateExpression('in a quarter of an hour', NOW).time, '14:45');
+    assert.equal(parseDateExpression('in an hour and a half', NOW).time, '16:00');
+    assert.equal(parseDateExpression('an hour and a half from now', NOW).time, '16:00');
+    assert.equal(parseDateExpression('30 minutes from now', NOW).time, '15:00');
+    assert.equal(parseDateExpression('2 hours later', NOW).time, '16:30');
+    assert.equal(parseDateExpression('in 2 hours and 30 minutes', NOW).time, '17:00');
+    assert.equal(parseDateExpression('in 1.5 hours', NOW).time, '16:00');
+    assert.equal(parseDateExpression('in twenty minutes', NOW).time, '14:50');
+});
+
+check('英文时间范围取开始时间', () => {
+    const a = parseDateExpression('3-5pm meeting', TODAY);
+    assert.equal(a.date, null);
+    assert.equal(a.time, '15:00');
+    assert.equal(a.remaining, 'meeting');
+    const b = parseDateExpression('from 3pm to 5pm meeting', TODAY);
+    assert.equal(b.time, '15:00');
+    assert.equal(b.remaining, 'meeting');
+    assert.equal(parseDateExpression('11-1pm meeting', TODAY).time, '11:00');
+});
+
+check('EOD / COB', () => {
+    assert.equal(parseDateExpression('EOD submit report', TODAY).time, '23:59');
+    assert.equal(parseDateExpression('EOD submit report', TODAY).remaining, 'submit report');
+    assert.equal(parseDateExpression('COB today', TODAY).time, '17:00');
+    assert.equal(parseDateExpression('COB today', TODAY).date, ISO(2026, 9, 4));
+});
+
 console.log(`\n共 ${passed} 项断言通过`);

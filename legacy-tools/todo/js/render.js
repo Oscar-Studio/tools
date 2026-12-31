@@ -8,10 +8,10 @@ import {
     addTask,
     updateTask,
     deleteTask,
-} from './store.js?v=2026-12-31c';
-import { analyzeQuickAdd } from './quickadd.js?v=2026-12-31c';
-import { renderMarkdown } from './markdown.js?v=2026-12-31c';
-import { getToken } from './auth.js?v=2026-12-31c';
+} from './store.js?v=2026-12-31d';
+import { analyzeQuickAdd } from './quickadd.js?v=2026-12-31d';
+import { renderMarkdown } from './markdown.js?v=2026-12-31d';
+import { getToken } from './auth.js?v=2026-12-31d';
 
 let ui;
 const view = { key: 'overview', search: '', id: null };

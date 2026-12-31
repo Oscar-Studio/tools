@@ -155,4 +155,48 @@ check('取消日期识别时保留原文和其他属性', () => {
     assert.deepEqual(r.tags, ['工作']);
 });
 
+// ============ 扩展：英文 / 新中文表达 ============
+check('英文日期时间 span 与标题', () => {
+    const raw = 'tomorrow 3pm meeting';
+    const r = analyzeQuickAdd(raw, TODAY);
+    assert.equal(r.dueDate, ISO(2026, 9, 5));
+    assert.equal(r.dueTime, '15:00');
+    assert.equal(r.title, 'meeting');
+    assert.equal(spanText(raw, findSpan(r, 'date')), 'tomorrow');
+    assert.equal(spanText(raw, findSpan(r, 'time')), '3pm');
+});
+
+check('英文星期与 prep', () => {
+    const raw = 'next Monday 9am standup';
+    const r = analyzeQuickAdd(raw, TODAY);
+    assert.equal(r.dueDate, ISO(2026, 9, 14));
+    assert.equal(r.dueTime, '09:00');
+    assert.equal(r.title, 'standup');
+    assert.equal(spanText(raw, findSpan(r, 'date')), 'next Monday');
+    assert.equal(spanText(raw, findSpan(r, 'time')), '9am');
+});
+
+check('今晚8点：时间 span 覆盖日期词，标题干净', () => {
+    const raw = '今晚8点 开会';
+    const r = analyzeQuickAdd(raw, TODAY);
+    assert.equal(r.dueDate, ISO(2026, 9, 4));
+    assert.equal(r.dueTime, '20:00');
+    assert.equal(r.title, '开会');
+    assert.deepEqual(r.spans.map((s) => s.kind), ['time']);
+    assert.equal(spanText(raw, r.spans[0]), '今晚8点');
+});
+
+check('日期后的标点与空括号会被清理', () => {
+    assert.equal(analyzeQuickAdd('明天，开会', TODAY).title, '开会');
+    assert.equal(analyzeQuickAdd('开会（明天）', TODAY).title, '开会');
+});
+
+check('时间范围 span 覆盖整段', () => {
+    const raw = '3-5pm meeting';
+    const r = analyzeQuickAdd(raw, TODAY);
+    assert.equal(r.dueTime, '15:00');
+    assert.equal(r.title, 'meeting');
+    assert.equal(spanText(raw, findSpan(r, 'time')), '3-5pm');
+});
+
 console.log(`\n共 ${passed} 项断言通过`);

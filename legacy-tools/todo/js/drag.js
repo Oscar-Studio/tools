@@ -3,8 +3,8 @@
 // 支持：同组内重排、跨分组移动、子任务缩进提示
 // =====================================================
 
-import { getView, getRenderContext } from './render.js?v=2026-12-31c';
-import { reorderTasks, moveTaskToGroup, getState } from './store.js?v=2026-12-31c';
+import { getView, getRenderContext } from './render.js?v=2026-12-31d';
+import { reorderTasks, moveTaskToGroup, getState } from './store.js?v=2026-12-31d';
 
 const ROW_HEIGHT_FALLBACK = 36;
 const SUBTASK_INDENT = 30;

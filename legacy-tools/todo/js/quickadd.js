@@ -7,7 +7,7 @@
 // ⚠️ datetime.js 本次改过（新增 span 返回值），import 必须带 ?v=，理由见 render.js 顶部。
 // =====================================================
 
-import { parseDateExpression } from './datetime.js?v=2026-12-31c';
+import { parseDateExpression } from './datetime.js?v=2026-12-31d';
 
 const TAG_RE = /#([\p{L}\p{N}_\-]+)/gu;
 
@@ -40,7 +40,13 @@ function stripRanges(text, ranges) {
         cursor = end;
     }
     out += text.slice(cursor);
-    return out.replace(/\s+/g, ' ').trim();
+    return out
+        .replace(/\(\s*\)/g, '')
+        .replace(/（\s*）/g, '')
+        .replace(/\[\s*\]/g, '')
+        .replace(/【\s*】/g, '')
+        .replace(/\s+/g, ' ')
+        .replace(/^[\s,，、;；:：]+|[\s,，、;；:：]+$/g, '');
 }
 
 // 优先级标记：!! = 高 / ! = 中，可出现在标题首或尾

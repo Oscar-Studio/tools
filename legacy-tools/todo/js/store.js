@@ -12,9 +12,9 @@
 //   }
 // =====================================================
 
-import { loadLocal, saveLocal } from './storage.js?v=2026-12-31c';
-import { pushDebounced } from './sync.js?v=2026-12-31c';
-import { isLoggedIn } from './auth.js?v=2026-12-31c';
+import { loadLocal, saveLocal } from './storage.js?v=2026-12-31d';
+import { pushDebounced } from './sync.js?v=2026-12-31d';
+import { isLoggedIn } from './auth.js?v=2026-12-31d';
 
 const SCHEMA_VERSION = 2;
 
