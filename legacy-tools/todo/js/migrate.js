@@ -3,10 +3,10 @@
 // 触发时机：登录后、且 localStorage 有数据、且云端无数据
 // =====================================================
 
-import { isLoggedIn } from './auth.js?v=2026-10-29a';
-import { loadLocal, clearLocal } from './storage.js?v=2026-10-29a';
-import { pull, pushNow } from './sync.js?v=2026-10-29a';
-import { getState } from './store.js?v=2026-10-29a';
+import { isLoggedIn } from './auth.js?v=2026-12-31c';
+import { loadLocal } from './storage.js?v=2026-12-31c';
+import { pushDebounced, pushNow } from './sync.js?v=2026-12-31c';
+import { getState } from './store.js?v=2026-12-31c';
 
 export async function maybePromptImport() {
     if (!isLoggedIn()) return;
@@ -15,19 +15,7 @@ export async function maybePromptImport() {
     const hasLocalData = local.groups.length > 0 || local.tasks.length > 0;
     if (!hasLocalData) return;
 
-    // 拉取云端：若已有数据则忽略导入（保持云端为权威）
-    let cloud = null;
-    try {
-        cloud = await pull();
-    } catch {
-        // 网络失败也允许先展示导入框
-    }
-    const cloudEmpty = !cloud || (cloud.groups.length === 0 && cloud.tasks.length === 0);
-
-    if (cloudEmpty) {
-        showImportDialog(local);
-    }
-    // 若云端已有数据，不做提示；保留本地，用户可手动在右上角"清空"后下次自动使用云端
+    showImportDialog(local);
 }
 
 function showImportDialog(local) {
@@ -55,18 +43,17 @@ function showImportDialog(local) {
 
     dialog.hidden = false;
 
-    const close = () => { dialog.hidden = true; };
+    const close = () => {
+        dialog.hidden = true;
+    };
 
     confirmBtn.onclick = async () => {
         close();
         confirmBtn.disabled = true;
         try {
-            pushNow(getState());
-            await waitForSync();
-            clearLocal();
-            flash('已导入云端 ✓');
-        } catch (e) {
-            flash('导入失败：' + e.message);
+            pushDebounced(getState());
+            if (await pushNow()) window.flash('已导入云端');
+            else window.flash('已保留本地数据，请检查同步状态');
         } finally {
             confirmBtn.disabled = false;
         }
@@ -74,31 +61,6 @@ function showImportDialog(local) {
 
     skipBtn.onclick = () => {
         close();
-        flash('已保留本地草稿');
+        window.flash('已保留本地草稿');
     };
-}
-
-function waitForSync() {
-    return new Promise((resolve) => {
-        let attempts = 0;
-        const tick = () => {
-            attempts++;
-            // 简单等待：读 sync 状态（status 由 sync.js 通过回调维护在 app 里）
-            const st = window.__syncStatus;
-            if (st === 'cloud' || attempts > 20) resolve();
-            else setTimeout(tick, 300);
-        };
-        tick();
-    });
-}
-
-function flash(msg) {
-    const toast = document.getElementById('toast');
-    toast.textContent = msg;
-    toast.hidden = false;
-    requestAnimationFrame(() => toast.classList.add('is-show'));
-    setTimeout(() => {
-        toast.classList.remove('is-show');
-        setTimeout(() => { toast.hidden = true; }, 220);
-    }, 1800);
 }

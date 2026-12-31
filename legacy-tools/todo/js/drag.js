@@ -3,8 +3,8 @@
 // 支持：同组内重排、跨分组移动、子任务缩进提示
 // =====================================================
 
-import { getView, getRenderContext } from './render.js?v=2026-10-29a';
-import { reorderTasks, moveTaskToGroup, getState } from './store.js?v=2026-10-29a';
+import { getView, getRenderContext } from './render.js?v=2026-12-31c';
+import { reorderTasks, moveTaskToGroup, getState } from './store.js?v=2026-12-31c';
 
 const ROW_HEIGHT_FALLBACK = 36;
 const SUBTASK_INDENT = 30;
@@ -19,9 +19,9 @@ export function initDrag() {
 
     function onPointerDown(e) {
         const li = e.target.closest('.task-item');
-        if (!li) return;
+        if (!li || !e.target.closest('.handle') || e.button !== 0) return;
         // 拖拽手柄：整个 li 都能拖，但点 checkbox / input 不触发
-        if (e.target.matches('input, textarea, button')) return;
+        if (getView().search) return;
 
         e.preventDefault();
         const taskId = li.dataset.taskId;
@@ -115,7 +115,7 @@ export function initDrag() {
         });
     }
 
-    function onPointerUp() {
+    function onPointerUp(event) {
         document.removeEventListener('pointermove', onPointerMove);
         if (!dragState) return;
 
@@ -125,7 +125,7 @@ export function initDrag() {
         const original = list.querySelector(`.task-item[data-task-id="${taskId}"]`);
         if (original) original.classList.remove('is-dragging');
 
-        if (!targetLi || dropMode === 'none') {
+        if (event.type === 'pointercancel' || !targetLi || dropMode === 'none') {
             dragState = null;
             return;
         }

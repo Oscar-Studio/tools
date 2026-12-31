@@ -146,4 +146,13 @@ check('解析不会污染全局正则状态（连续两次调用结果一致）'
     assert.deepEqual(a, b);
 });
 
+check('取消日期识别时保留原文和其他属性', () => {
+    const r = analyzeQuickAdd('!! 明天下午3点开会 #工作', TODAY, true);
+    assert.equal(r.title, '明天下午3点开会');
+    assert.equal(r.dueDate, null);
+    assert.equal(r.dueTime, null);
+    assert.equal(r.priority, 3);
+    assert.deepEqual(r.tags, ['工作']);
+});
+
 console.log(`\n共 ${passed} 项断言通过`);

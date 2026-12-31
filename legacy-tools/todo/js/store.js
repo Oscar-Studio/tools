@@ -12,9 +12,9 @@
 //   }
 // =====================================================
 
-import { loadLocal, saveLocal } from './storage.js?v=2026-10-29a';
-import { pushDebounced } from './sync.js?v=2026-10-29a';
-import { isLoggedIn } from './auth.js?v=2026-10-29a';
+import { loadLocal, saveLocal } from './storage.js?v=2026-12-31c';
+import { pushDebounced } from './sync.js?v=2026-12-31c';
+import { isLoggedIn } from './auth.js?v=2026-12-31c';
 
 const SCHEMA_VERSION = 2;
 
@@ -51,8 +51,7 @@ export function defaultGroups() {
     const now = Date.now();
     return [
         { id: uid('g'), name: '收件箱', color: '#5b8def', collapsed: false, order: 0, createdAt: now },
-        { id: uid('g'), name: '今日', color: '#f59e0b', collapsed: false, order: 1, createdAt: now },
-        { id: uid('g'), name: '个人', color: '#22c55e', collapsed: false, order: 2, createdAt: now },
+        { id: uid('g'), name: '个人', color: '#22c55e', collapsed: false, order: 1, createdAt: now },
     ];
 }
 
@@ -85,7 +84,7 @@ export function subscribe(fn) {
 
 function notify(meta = {}) {
     state.updatedAt = Date.now();
-    saveLocal(state);
+    if (!saveLocal(state)) window.flash?.('本地保存失败，请检查浏览器存储空间');
     if (isLoggedIn()) pushDebounced(state);
     listeners.forEach((fn) => fn(state, meta));
 }
@@ -113,7 +112,7 @@ export function addGroup(name, color = '#5b8def') {
     patch((s) => {
         const order = s.groups.length;
         return {
-            groups: [...s.groups, { id, name: name.trim() || '新分组', color, collapsed: false, order, createdAt: Date.now() }],
+            groups: [...s.groups, { id, name: name.trim() || '新清单', color, collapsed: false, order, createdAt: Date.now() }],
         };
     }, { kind: 'addGroup', id });
     return id;
@@ -167,10 +166,10 @@ export function addTask(draft) {
     return id;
 }
 
-export function updateTask(taskId, partial) {
+export function updateTask(taskId, partial, meta) {
     patch((s) => ({
         tasks: s.tasks.map((t) => t.id === taskId ? { ...t, ...partial } : t),
-    }));
+    }), meta);
 }
 
 export function deleteTask(taskId) {
@@ -267,12 +266,13 @@ export function moveTaskToGroup(taskId, toGroupId, beforeTaskId = null) {
 
 // 替换整个状态（拉取云端成功后用）
 export function replaceState(newState) {
+    if (newState?.version === 1) migrateToV2(newState);
     if (!newState || newState.version !== SCHEMA_VERSION) return;
     state = {
         ...newState,
         updatedAt: Date.now(),
     };
-    saveLocal(state);
+    if (!saveLocal(state)) window.flash?.('本地保存失败，请检查浏览器存储空间');
     listeners.forEach((fn) => fn(state, { kind: 'replace' }));
 }
 
@@ -281,6 +281,6 @@ export function mergeFromCloud(cloudState) {
     if (!cloudState || cloudState.version !== SCHEMA_VERSION) return;
     state = cloudState;
     state.updatedAt = Date.now();
-    saveLocal(state);
+    if (!saveLocal(state)) window.flash?.('本地保存失败，请检查浏览器存储空间');
     listeners.forEach((fn) => fn(state, { kind: 'merge' }));
 }

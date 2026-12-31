@@ -1,798 +1,774 @@
-// =====================================================
-// 渲染：把 state 投影到 DOM
-// 视图层：sidebar / taskList / detailPanel
-//
-// 草稿模式（重要）：
-//   - view.draft 持有当前正在编辑的任务（深拷贝自 state，或新建空任务）
-//   - 详情面板的所有输入都直接改 view.draft，**不**写 state
-//   - 点击「保存」才把 view.draft 提交到 state（addTask 或 updateTask）
-//   - 点击「取消 / ×」丢弃 draft，state 不变
-//
-// ⚠️ 缓存版本：本文件与其它模块之间的 import 必须统一带 ?v=（见 app.js 顶部铁律）。
-//   版本号：2026-10-29a
-// =====================================================
-
 import {
-    getState, addTask, updateTask, deleteTask, toggleTask,
-    addGroup, renameGroup, deleteGroup,
+    getState,
+    patch,
     uid,
-} from './store.js?v=2026-10-29a';
-import { renderMarkdown } from './markdown.js?v=2026-10-29a';
-import { showConfirm, showPrompt } from './modal.js?v=2026-10-29a';
-import { analyzeQuickAdd } from './quickadd.js?v=2026-10-29a';
-import { createDatePicker, createTimePicker, closePopover } from './picker.js?v=2026-10-29a';
+    addGroup,
+    renameGroup,
+    deleteGroup,
+    addTask,
+    updateTask,
+    deleteTask,
+} from './store.js?v=2026-12-31c';
+import { analyzeQuickAdd } from './quickadd.js?v=2026-12-31c';
+import { renderMarkdown } from './markdown.js?v=2026-12-31c';
+import { getToken } from './auth.js?v=2026-12-31c';
 
-
-const GROUP_COLORS = ['#5b8def', '#22c55e', '#f59e0b', '#e74c3c', '#a855f7', '#06b6d4', '#ec4899', '#84cc16'];
-
-// ============ 工具函数 ============
-
-function el(tag, attrs = {}, ...children) {
-    const node = document.createElement(tag);
-    for (const [k, v] of Object.entries(attrs)) {
-        if (k === 'class') node.className = v;
-        else if (k === 'style' && typeof v === 'object') Object.assign(node.style, v);
-        else if (k === 'dataset' && typeof v === 'object') Object.assign(node.dataset, v);
-        else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
-        // 'html' attribute removed: callers must compose via el() children instead
-        else if (v === true) node.setAttribute(k, '');
-        else if (v === false || v == null) {}
-        else node.setAttribute(k, v);
-    }
-    for (const c of children.flat()) {
-        if (c == null || c === false) continue;
-        node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
-    }
-    return node;
-}
-
-function fmtDate(d) {
-    if (!d) return '';
-    const date = new Date(d + 'T00:00:00');
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    const diff = Math.round((date - today) / 86400000);
-    if (diff === 0) return '今天';
-    if (diff === 1) return '明天';
-    if (diff === -1) return '昨天';
-    if (diff > 1 && diff < 7) return `${diff} 天后`;
-    if (diff < -1 && diff > -7) return `${-diff} 天前`;
-    return `${date.getMonth() + 1}/${date.getDate()}`;
-}
-
-function dueClass(d) {
-    if (!d) return '';
-    const date = new Date(d + 'T00:00:00');
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    if (date < today) return 'is-overdue';
-    if (date.getTime() === today.getTime()) return 'is-today';
-    return '';
-}
-
-function priorityMeta(p) {
-    return ['p0', 'p1', 'p2', 'p3'][p] || 'p0';
-}
-
-function todayISO() {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function deepClone(x) {
-    return JSON.parse(JSON.stringify(x));
-}
-
-// 决定新建任务的目标 groupId（虚拟组 → 真实组）
-function resolveTargetGroupId() {
-    const active = view.activeGroupId;
-    if (active === '__today__') {
-        // 在虚拟「今日」视图新建时，优先进入名为「今日」的用户组
-        const todayGroup = getState().groups.find((g) => g.name === '今日');
-        if (todayGroup) return todayGroup.id;
-    }
-    if (active.startsWith('__')) {
-        return getState().groups[0]?.id || null;
-    }
-    return active;
-}
-
-function isGroupToday(groupId) {
-    const g = getState().groups.find((x) => x.id === groupId);
-    return !!(g && g.name === '今日');
-}
-
-function flash(msg) {
-    if (window.flash) window.flash(msg);
-}
-
-// ============ UI 状态（视图层）============
-const view = {
-    activeGroupId: '__all__',
-    filter: 'all',
-    search: '',
-    selectedTaskId: null,
-    draft: null,           // 当前编辑的草稿（与 selectedTaskId 互斥，但 edit 模式两者都设）
-    draftMode: null,       // 'new' | 'edit' | null
-    notesTab: 'write',
+let ui;
+const view = { key: 'overview', search: '', id: null };
+export const getView = () => view;
+export const getRenderContext = () => ui;
+const icons = {
+    overview: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+    today: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4M8 15h2',
+    week: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4M7 15h10',
+    important: 'M5 21V4q4-3 8 0t7 0v10q-3 3-7 0t-8 0',
+    done: 'M21 11a9 9 0 1 1-6-8M8 11l4 4 9-11',
+    search: 'M17 10a7 7 0 1 1-14 0a7 7 0 1 1 14 0M15 15l6 6',
+    groups: 'M3 6h2m4 0h12M3 12h2m4 0h12M3 18h2m4 0h12',
+    fold: 'M3 4h18v16H3zM9 4v16',
+    close: 'M14 5l-7 7 7 7',
+    settings: 'M4 12h.5m7 0h.5m7 0h.5',
+    plus: 'M12 4v16M4 12h16',
+    gear: 'M3 7h5m4 0h9M3 17h10m4 0h4M8 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
 };
-
-// ============ 全局引用 ============
-
-let ui = {};
-
-export function initRender(deps) {
-    ui = deps;
-    bindGlobalEvents();
-    initQuickAddHighlight();
-    render();
+function icon(name) {
+    return `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[name]}"/></svg>`;
 }
-
-function bindGlobalEvents() {
-    ui.searchInput.addEventListener('input', (e) => {
-        view.search = e.target.value.trim().toLowerCase();
-        renderTaskList();
-    });
-
-    document.querySelectorAll('.filter-chips .chip').forEach((chip) => {
-        chip.addEventListener('click', () => {
-            document.querySelectorAll('.filter-chips .chip').forEach((c) => c.classList.remove('is-active'));
-            chip.classList.add('is-active');
-            view.filter = chip.dataset.filter;
-            renderTaskList();
-        });
-    });
-
-    // 快速添加：解析后打开新建草稿（不写 state）
-    ui.quickAddForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const raw = ui.quickAddInput.value;
-        if (!raw.trim()) return;
-        const { title, priority, tags, dueDate, dueTime } = analyzeQuickAdd(raw);
-        if (!title) {
-            flash('请输入任务标题');
-            return;
-        }
-        const groupId = resolveTargetGroupId();
-        if (!groupId) return;
-        ui.quickAddInput.value = '';
-        paintQuickAddHighlight();
-        openNewDraft({ groupId, title, priority, tags, dueDate, dueTime });
-    });
-
-    // 关闭详情：直接丢弃草稿
-    ui.closeDetailBtn.addEventListener('click', () => {
-        discardDraft();
-    });
-
-    const sidebarToggle = document.getElementById('sidebarToggle');
-    if (sidebarToggle) {
-        const sidebar = document.querySelector('.sidebar');
-        sidebarToggle.addEventListener('click', () => {
-            sidebar.classList.toggle('is-open');
-        });
+const esc = (v) =>
+    String(v ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;');
+const btn = (act, label, content, value = '', cls = '') =>
+    `<button type="button" data-act="${act}" data-value="${esc(value)}" class="${cls}" title="${esc(label)}" aria-label="${esc(label)}">${content ?? esc(label)}</button>`;
+const views = { overview: '智能总览', today: '今天', week: '最近七天', important: '重要', done: '已完成' };
+const levels = ['无优先级', '低', '中', '高'];
+const group = (id) => getState().groups.find((g) => g.id === id);
+const task = (id) => getState().tasks.find((t) => t.id === id);
+function iso(offset = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return [
+        d.getFullYear(),
+        String(d.getMonth() + 1).padStart(2, '0'),
+        String(d.getDate()).padStart(2, '0'),
+    ].join('-');
+}
+function dateLabel(date) {
+    if (!date) return '未安排';
+    if (date === iso()) return '今天';
+    if (date === iso(1)) return '明天';
+    return date.startsWith(iso().slice(0, 4)) ? date.slice(5).replace('-', '/') : date;
+}
+function due(t) {
+    return [t.dueTime && t.dueDate === iso() ? '' : dateLabel(t.dueDate), t.dueTime]
+        .filter(Boolean)
+        .join(' ');
+}
+function matches(t, key) {
+    if (t.done) return key === 'done';
+    switch (key) {
+        case 'done':
+            return false;
+        case 'overview':
+            return true;
+        case 'today':
+            return t.dueDate === iso();
+        case 'important':
+            return t.priority === 3;
+        case 'week':
+            return t.dueDate >= iso() && t.dueDate < iso(7);
+        default:
+            return t.groupId === key;
     }
-
-    ui.newGroupBtn.addEventListener('click', async () => {
-        const name = await showPrompt('分组名称', { title: '新建分组', placeholder: '输入新分组名称' });
-        if (name && name.trim()) {
-            const id = addGroup(name, GROUP_COLORS[getState().groups.length % GROUP_COLORS.length]);
-            view.activeGroupId = id;
-            render();
-        }
-    });
 }
-
-// ============ 快速添加：实时高亮 ============
-//
-// <input> 无法给中间某几个字单独上色，所以用一个与输入框完全重叠的镜像层
-// 承载同样的文字，识别到的日期/时间片段包上 <mark>；输入框本身的文字透明，
-// 只留光标。两层字体、行高、内边距必须完全一致，否则会错位。
-// 唯一的坑是 mark 的背景不能靠 padding/margin（会改变字符步进宽度造成错位），
-// 统一用 box-shadow 外扩画圆角底色。
-
-function syncHighlightScroll() {
-    const inner = ui.quickAddHighlightInner;
-    if (!inner) return;
-    inner.style.transform = `translateX(${-ui.quickAddInput.scrollLeft}px)`;
+function navItem(key, label, symbol) {
+    const count = getState().tasks.filter((t) => matches(t, key)).length;
+    return btn(
+        'view',
+        label,
+        `${symbol}<span>${esc(label)}</span><small>${count || ''}</small>`,
+        key,
+        view.key === key ? 'active' : '',
+    );
 }
-
-function paintQuickAddHighlight() {
-    const hl = ui.quickAddHighlightInner;
-    if (!hl) return;
-    const raw = ui.quickAddInput.value;
-    hl.textContent = '';
-    if (raw) {
-        const { spans } = analyzeQuickAdd(raw);
-        let cursor = 0;
-        for (const s of spans) {
-            if (s.start > cursor) hl.appendChild(document.createTextNode(raw.slice(cursor, s.start)));
-            const mark = document.createElement('mark');
-            mark.className = 'hl-chip';
-            mark.textContent = raw.slice(s.start, s.end);
-            hl.appendChild(mark);
-            cursor = s.end;
-        }
-        hl.appendChild(document.createTextNode(raw.slice(cursor)));
+function groupItems() {
+    return getState()
+        .groups.map(
+            (g) =>
+                `<div class="group">${navItem(g.id, g.name, `<i style="--dot:${/^#[0-9a-f]{6}$/i.test(g.color) ? g.color : '#07836d'}"></i>`)}${btn('manage', '管理清单', icon('settings'), g.id)}</div>`,
+        )
+        .join('');
+}
+function navigation() {
+    ui.views.innerHTML = Object.entries(views)
+        .map(([k, v]) => navItem(k, v, icon(k)))
+        .join('');
+    ui.groupList.innerHTML = groupItems();
+    ui.bottom.innerHTML = [
+        ['overview', '总览'],
+        ['today', '今天'],
+        ['plus', '添加'],
+        ['groups', '清单'],
+        ['settings', '更多'],
+    ]
+        .map(([k, v]) =>
+            btn(
+                views[k] ? 'view' : k,
+                v,
+                icon(k) + (k === 'plus' ? '' : v),
+                k,
+                (group(view.key) ? 'groups' : view.key) === k ? 'active' : '',
+            ),
+        )
+        .join('');
+}
+function check(t) {
+    return btn('toggle', t.done ? '恢复任务' : '完成任务', t.done ? '✓' : '', '', 'check');
+}
+function taskTitle(t) {
+    const subs = t.subtasks || [];
+    const meta = [
+        !group(view.key) && group(t.groupId)?.name !== '收件箱' ? group(t.groupId)?.name : '',
+        subs.length ? `${subs.filter((s) => s.done).length}/${subs.length} 子任务` : '',
+        ...(t.tags || []).slice(0, 2).map((x) => '#' + x),
+    ].filter(Boolean);
+    return `<span>${esc(t.title)}</span>${meta.length ? `<small>${esc(meta.join(' · '))}</small>` : ''}`;
+}
+function row(t) {
+    const handle =
+        group(view.key) && !view.search && !t.done ? '<span class="handle" title="拖动排序">⠿</span>' : '';
+    return `<div class="task-item p${Number(t.priority) || 0} ${t.done ? 'completed' : ''} ${view.id === t.id ? 'selected' : ''}" data-task-id="${esc(t.id)}" data-group-id="${esc(t.groupId)}">
+ ${handle}${check(t)}${btn('open', t.title, taskTitle(t), '', 'title')}
+ ${t.dueDate ? btn('date', '修改日期', esc(due(t)), '', !t.done && t.dueDate < iso() ? 'late' : 'when') : ''}
+ ${t.priority ? btn('priority', '优先级 ' + levels[t.priority], icon('important'), '', 'flag') : ''}
+ ${btn('actions', '任务操作', icon('settings'))}</div>`;
+}
+function list() {
+    const { tasks } = getState();
+    const q = view.search.toLowerCase();
+    const items = tasks.filter((t) =>
+        q
+            ? [
+                  t.title,
+                  t.notes,
+                  ...(t.tags || []).map((x) => '#' + x),
+                  ...(t.subtasks || []).map((s) => s.title),
+              ]
+                  .join(' ')
+                  .toLowerCase()
+                  .includes(q)
+            : matches(t, view.key),
+    );
+    const name = views[view.key] || group(view.key)?.name;
+    ui.currentGroupName.textContent = q ? '搜索结果' : name;
+    ui.summary.textContent =
+        new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }) +
+        '　·　' +
+        items.length +
+        (q ? ' 条结果' : view.key === 'done' ? ' 项已完成' : ' 项待办');
+    const sections = new Map();
+    if (!q && view.key === 'overview') {
+        for (const k of ['已逾期', '今天', '即将到来', '未安排']) sections.set(k, []);
+        for (const t of items)
+            sections
+                .get(
+                    !t.dueDate
+                        ? '未安排'
+                        : t.dueDate < iso()
+                          ? '已逾期'
+                          : t.dueDate === iso()
+                            ? '今天'
+                            : '即将到来',
+                )
+                .push(t);
+    } else sections.set('', items);
+    let html = '';
+    for (const [label, rows] of sections) {
+        if (!rows.length) continue;
+        if (group(view.key) && !q) rows.sort((a, b) => a.order - b.order);
+        else if (view.key !== 'done')
+            rows.sort(
+                (a, b) =>
+                    ((a.dueDate || 'z') + (a.dueTime || 'z')).localeCompare(
+                        (b.dueDate || 'z') + (b.dueTime || 'z'),
+                    ) || b.priority - a.priority,
+            );
+        html += `${label ? `<h3 class="${label === '已逾期' ? 'late' : label === '今天' ? 'green' : ''}">${label}<small>${rows.length}</small></h3>` : ''}<div class="card">${rows.map(row).join('')}</div>`;
     }
-    syncHighlightScroll();
+    ui.taskList.innerHTML =
+        html ||
+        `<div class="empty">${icon(q ? 'search' : 'done')}<h3>${q ? '没有找到相关任务' : view.key === 'done' ? '还没有已完成的任务' : view.key === 'today' ? '今天没有待办' : '这里还没有待办'}</h3><p>${q ? '试试其他关键词' : view.key === 'done' ? '勾选完成的任务会显示在这里。' : '试着添加「明天下午3点开会」'}</p></div>`;
 }
 
-function initQuickAddHighlight() {
-    if (!ui.quickAddHighlightInner) return;
-    // 只有确认镜像层可用，才让 CSS 把输入框文字设为透明改由镜像层显示。
-    // 万一这个元素不存在（缓存里的旧 index.html），文字仍由输入框自己显示。
-    const field = ui.quickAddHighlightInner.closest('.quick-add-field');
-    if (!field) return;
-    field.classList.add('is-hl-ready');
-    ui.quickAddInput.addEventListener('input', paintQuickAddHighlight);
-    // 输入框横向滚动（值超过可视宽度）时同步镜像层，否则长文本会左右错位
-    ui.quickAddInput.addEventListener('scroll', syncHighlightScroll);
-    window.addEventListener('resize', syncHighlightScroll);
-    paintQuickAddHighlight();
-}
-
-// ============ 草稿生命周期 ============
-
-function openNewDraft({ groupId, title = '', priority = 0, tags = [], dueDate = null, dueTime = null }) {
-    // 优先级：用户在快速添加里识别出的日期 > 「今日」分组的默认今天 > 留空
-    let finalDueDate = dueDate;
-    if (!finalDueDate && isGroupToday(groupId)) finalDueDate = todayISO();
-    view.draft = {
-        id: uid('t'),
-        groupId,
-        title,
-        done: false,
-        priority,
-        tags,
-        dueDate: finalDueDate,
-        dueTime: dueTime || null,
-        reminderOffset: null,
-        notifiedAt: null,
-        // 标记是否由解析器自动填入（影响 due 输入框高亮）
-        _dueAutoSet: !!(dueDate || dueTime),
-        notes: '',
-        subtasks: [],
-        order: getState().tasks.filter((t) => t.groupId === groupId).length,
-        createdAt: Date.now(),
-    };
-    view.draftMode = 'new';
-    view.selectedTaskId = null;
-    view.notesTab = 'write';
-    showDetail();
-}
-
-function openEditDraft(taskId) {
-    const task = getState().tasks.find((t) => t.id === taskId);
-    if (!task) return;
-    view.draft = deepClone(task);
-    view.draftMode = 'edit';
-    view.selectedTaskId = taskId;
-    view.notesTab = 'write';
-    showDetail();
-}
-
-function showDetail() {
-    ui.detailPanel.hidden = false;
-    ui.layout.dataset.detailOpen = 'true';
-    renderDetail();
-}
-
-function commitDraft() {
-    if (!view.draft) return;
-    const d = view.draft;
-    if (!d.title || !d.title.trim()) {
-        flash('请输入任务标题');
-        // 聚焦标题
-        requestAnimationFrame(() => {
-            const t = ui.detailBody.querySelector('[data-focus-key="title"]');
-            if (t) t.focus();
-        });
+// 文字编辑只刷新任务列表，不重建输入框，避免中断中文输入和光标。
+let pending,
+    timer,
+    textOnly = false,
+    lastText;
+export function flushText() {
+    clearTimeout(timer);
+    if (!pending) return;
+    const { id, key, input } = pending;
+    pending = null;
+    const t = task(id);
+    if (!t) return;
+    const raw = input.value;
+    const value =
+        key === 'tags' ? raw.split(/[\s,，#]+/).filter(Boolean) : key === 'title' ? raw.trim() : raw;
+    if (key === 'title' && !value) {
+        if (document.activeElement !== input) input.value = t.title;
+        ui.saved.textContent = '标题不能为空';
         return;
     }
-
-    if (view.draftMode === 'new') {
-        const id = addTask(d);
-        // 用最新 state 重新拷贝一份（让草稿与 state 同步；后续再编辑相当于「编辑已存在」）
-        const saved = getState().tasks.find((t) => t.id === id);
-        view.draft = saved ? deepClone(saved) : null;
-        view.draftMode = view.draft ? 'edit' : null;
-        view.selectedTaskId = id;
-        flash('已添加 ✓');
-    } else if (view.draftMode === 'edit') {
-        updateTask(d.id, d);
-        const saved = getState().tasks.find((t) => t.id === d.id);
-        view.draft = saved ? deepClone(saved) : view.draft;
-        flash('已保存 ✓');
-    }
-    renderDetail();
-    renderTaskList();
-}
-
-function discardDraft() {
-    view.draft = null;
-    view.draftMode = null;
-    view.selectedTaskId = null;
-    ui.detailPanel.hidden = true;
-    ui.layout.dataset.detailOpen = 'false';
-    renderDetail();
-}
-
-// ============ 主渲染 ============
-
-export function render() {
-    renderSidebar();
-    renderTaskList();
-    renderDetail();
-    renderTitle();
-}
-
-function renderTitle() {
-    const s = getState();
-    let name = '全部任务';
-    if (view.activeGroupId === '__today__') name = '今日';
-    else if (view.activeGroupId === '__done__') name = '已完成';
-    else if (view.activeGroupId !== '__all__') {
-        const g = s.groups.find((x) => x.id === view.activeGroupId);
-        if (g) name = g.name;
-    }
-    ui.currentGroupName.textContent = name;
-}
-
-function renderSidebar() {
-    const s = getState();
-    ui.groupList.innerHTML = '';
-
-    const virtualItems = [
-        { id: '__all__', name: '全部任务', color: '#888', count: s.tasks.length },
-        { id: '__today__', name: '今日', color: '#f59e0b', count: s.tasks.filter((t) => t.dueDate === todayISO()).length },
-    ];
-
-    virtualItems.forEach((it) => {
-        ui.groupList.appendChild(renderGroupItem(it, it.id === view.activeGroupId, false));
-    });
-
-    const sep = el('li', { style: { height: '1px', background: 'var(--border)', margin: '8px 12px', listStyle: 'none' } });
-    ui.groupList.appendChild(sep);
-
-    const doneCount = s.tasks.filter((t) => t.done).length;
-    ui.groupList.appendChild(renderGroupItem({ id: '__done__', name: '已完成', color: '#22c55e', count: doneCount }, view.activeGroupId === '__done__', false));
-
-    [...s.groups].sort((a, b) => a.order - b.order).forEach((g) => {
-        const count = s.tasks.filter((t) => t.groupId === g.id).length;
-        ui.groupList.appendChild(renderGroupItem({ ...g, count }, g.id === view.activeGroupId, true));
-    });
-}
-
-function renderGroupItem(item, active, isUser) {
-    const li = el('li', {
-        class: `group-item ${active ? 'is-active' : ''}`,
-        dataset: { groupId: item.id },
-        role: 'listitem',
-        onclick: async () => {
-            // 如果有未保存草稿，询问是否放弃
-            if (view.draft) {
-                const ok = await showConfirm('放弃当前未保存的草稿？', { confirmText: '放弃', cancelText: '保留', danger: true });
-                if (!ok) return;
-                discardDraft();
-            }
-            view.activeGroupId = item.id;
-            const sidebar = document.querySelector('.sidebar');
-            if (sidebar) sidebar.classList.remove('is-open');
-            render();
-        },
-    },
-        el('span', { class: 'group-dot', style: { background: item.color } }),
-        el('span', { class: 'group-name' }, item.name),
-        el('span', { class: 'group-count' }, String(item.count)),
-    );
-    if (isUser) {
-        const actions = el('div', { class: 'group-actions' },
-            el('button', {
-                class: 'group-action', title: '重命名',
-                onclick: async (e) => {
-                    e.stopPropagation();
-                    const n = await showPrompt('重命名', { title: '重命名分组', defaultValue: item.name, placeholder: '输入新名称' });
-                    if (n && n.trim()) { renameGroup(item.id, n); render(); }
-                },
-            }, '✎'),
-            el('button', {
-                class: 'group-action', title: '删除分组',
-                onclick: async (e) => {
-                    e.stopPropagation();
-                    const ok = await showConfirm(`删除分组「${item.name}」及其下所有任务？`, { confirmText: '删除', danger: true });
-                    if (!ok) return;
-                    deleteGroup(item.id);
-                    view.activeGroupId = '__all__';
-                    if (view.draft) discardDraft();
-                    render();
-                },
-            }, '×'),
-        );
-        li.appendChild(actions);
-    }
-    return li;
-}
-
-// ============ 任务列表 ============
-
-function getVisibleTasks() {
-    const s = getState();
-    let tasks = s.tasks.slice();
-
-    if (view.activeGroupId === '__all__') {}
-    else if (view.activeGroupId === '__today__') tasks = tasks.filter((t) => t.dueDate === todayISO());
-    else if (view.activeGroupId === '__done__') tasks = tasks.filter((t) => t.done);
-    else tasks = tasks.filter((t) => t.groupId === view.activeGroupId);
-
-    if (view.filter === 'active') tasks = tasks.filter((t) => !t.done);
-    else if (view.filter === 'done') tasks = tasks.filter((t) => t.done);
-
-    if (view.search) {
-        const q = view.search;
-        tasks = tasks.filter((t) => {
-            if (t.title.toLowerCase().includes(q)) return true;
-            if ((t.tags || []).some((tag) => tag.toLowerCase().includes(q))) return true;
-            return false;
-        });
-    }
-
-    return tasks.sort((a, b) => {
-        if (a.done !== b.done) return a.done ? 1 : -1;
-        if (a.order !== b.order) return a.order - b.order;
-        return (b.createdAt || 0) - (a.createdAt || 0);
-    });
-}
-
-function renderTaskList() {
-    const tasks = getVisibleTasks();
-    ui.taskList.innerHTML = '';
-    const s = getState();
-
-    tasks.forEach((task) => {
-        const group = s.groups.find((g) => g.id === task.groupId);
-        // 列表只渲染已 commit 的任务；草稿不显示在列表中
-        if (view.draftMode === 'new' && view.draft && view.draft.id === task.id) return;
-        ui.taskList.appendChild(renderTaskItem(task, group));
-    });
-}
-
-function renderTaskItem(task, group) {
-    const li = el('li', {
-        class: `task-item ${task.done ? 'is-done' : ''}`,
-        dataset: { taskId: task.id, groupId: task.groupId },
-    });
-
-    const cb = el('input', {
-        type: 'checkbox',
-        class: 'checkbox',
-        ...(task.done ? { checked: true } : {}),
-        onchange: (e) => toggleTask(task.id, e.target.checked),
-        onclick: (e) => e.stopPropagation(),
-    });
-
-    const dot = el('span', { class: `priority-dot ${priorityMeta(task.priority)}` });
-    const title = el('div', { class: 'task-title' }, task.title);
-
-    const meta = el('div', { class: 'task-meta' });
-    if (task.dueDate) {
-        meta.appendChild(el('span', { class: `meta-chip due ${dueClass(task.dueDate)}` }, `📅 ${fmtDate(task.dueDate)}${task.dueTime ? ' ' + task.dueTime : ''}`));
-    }
-    if (task.notifiedAt) {
-        meta.appendChild(el('span', { class: 'meta-chip notified', title: '已提醒' }, '🔔'));
-    }
-    (task.tags || []).slice(0, 3).forEach((tag) => {
-        meta.appendChild(el('span', { class: 'meta-chip tag' }, `#${tag}`));
-    });
-    if ((task.subtasks || []).length > 0) {
-        const done = task.subtasks.filter((s) => s.done).length;
-        meta.appendChild(el('span', { class: 'meta-chip' }, `☑ ${done}/${task.subtasks.length}`));
-    }
-    if (group && view.activeGroupId === '__all__') {
-        meta.appendChild(el('span', { class: 'meta-chip' }, group.name));
-    }
-
-    const body = el('div', { class: 'task-body' }, title, meta);
-
-    li.appendChild(cb);
-    li.appendChild(dot);
-    li.appendChild(body);
-
-    // 点击主体 → 打开编辑草稿
-    body.addEventListener('click', async () => {
-        if (view.draft) {
-            const ok = await showConfirm('放弃当前未保存的草稿？', { confirmText: '放弃', cancelText: '保留', danger: true });
-            if (!ok) return;
+    if (JSON.stringify(t[key] ?? '') !== JSON.stringify(value)) {
+        lastText = { id, key, previous: t[key], value };
+        ui.undoText.hidden = false;
+        textOnly = true;
+        try {
+            updateTask(id, { [key]: value });
+        } finally {
+            textOnly = false;
         }
-        openEditDraft(task.id);
+    }
+    ui.saved.textContent = '已保存';
+}
+function edit(t, fields, message = '已更新') {
+    if (!t) return;
+    const before = Object.fromEntries(Object.keys(fields).map((k) => [k, t[k]]));
+    updateTask(t.id, fields);
+    window.flash(message, () => {
+        flushText();
+        if (task(t.id)) updateTask(t.id, before);
     });
+}
+function detail(t) {
+    ui.detailPanel.hidden = !t;
+    ui.undoText.hidden = !t || !lastText || lastText.id !== t.id || t[lastText.key] !== lastText.value;
+    document.body.classList.toggle('opened', !!t);
+    if (!t) {
+        ui.detailBody.replaceChildren();
+        return;
+    }
+    const subs = t.subtasks || [];
+    ui.saved.textContent = t.done ? '已完成' : '已保存';
+    ui.detailBody.innerHTML = `<div class="line ${t.done ? 'completed' : ''}">${check(t)}<textarea rows="2" data-field="title" aria-label="任务标题">${esc(t.title)}</textarea></div>
+ ${btn('move', '清单', '清单<span>' + esc(group(t.groupId)?.name || '未分组') + '</span>')}
+ ${btn('date', '截止时间', '截止时间<span>' + esc(due(t)) + '</span>')}
+ ${btn('priority', '优先级', '优先级<span>' + levels[t.priority || 0] + '</span>')}
+ <label>提前提醒<input type="number" min="0" max="1440" placeholder="默认" value="${esc(t.reminderOffset)}" id="offset">分钟</label>
+ <label>标签<input data-field="tags" placeholder="用空格分隔" value="${esc((t.tags || []).join(' '))}"></label>
+ <h3>子任务<small>${subs.filter((s) => s.done).length}/${subs.length}</small></h3>
+ ${subs.map((s, i) => `<div class="line ${s.done ? 'completed' : ''}">${btn('subCheck', '切换子任务', s.done ? '✓' : '', i, 'check')}${btn('subEdit', s.title, null, i, 'title')}${btn('subDelete', '删除子任务', '×', i)}</div>`).join('')}
+ <form id="subForm" class="line"><input aria-label="添加子任务" placeholder="添加子任务"><button aria-label="添加子任务">＋</button></form>
+ <header><h3>备注</h3>${btn('preview', '预览')}</header>
+ <textarea rows="5" data-field="notes" aria-label="备注" placeholder="添加备注，支持 Markdown">${esc(t.notes)}</textarea><div id="preview" hidden></div>`;
+}
+export function render(meta = {}) {
+    if (meta.kind === 'replace' || (!views[view.key] && !group(view.key))) {
+        if (!group(view.key) && !views[view.key]) view.key = 'overview';
+        ui.toast.hidden = true;
+    }
+    if (view.id && !task(view.id)) view.id = null;
+    if (textOnly || meta.kind === 'notification') {
+        const rowNode = [...ui.taskList.querySelectorAll('.task-item')].find(
+            (n) => n.dataset.taskId === view.id,
+        );
+        if (rowNode && textOnly) {
+            const title = rowNode.querySelector('.title');
+            const current = task(view.id);
+            title.innerHTML = taskTitle(current);
+            title.title = current.title;
+            title.setAttribute('aria-label', current.title);
+        }
+        return;
+    }
+    navigation();
+    list();
+    detail(task(view.id));
+}
+function open(id) {
+    flushText();
+    const previous = view.id;
+    view.id = id;
+    list();
+    detail(task(id));
+    ui.detailPanel.scrollTop = 0;
+    if (id) ui.detailPanel.querySelector('button').focus({ preventScroll: true });
+    else
+        [...ui.taskList.querySelectorAll('.task-item')]
+            .find((el) => el.dataset.taskId === previous)
+            ?.querySelector('.title')
+            .focus({ preventScroll: true });
+}
+function navigate(key) {
+    flushText();
+    ui.sheet.close();
+    ui.preferences.close();
+    if (matchMedia('(max-width:1110px)').matches) document.body.classList.remove('expanded');
+    view.key = key;
+    view.id = null;
+    view.search = ui.searchInput.value = '';
+    ui.searchBox.hidden = true;
+    render();
+    preview();
+    ui.content.scrollTop = 0;
+}
 
-    if ((task.subtasks || []).length > 0) {
-        const subList = el('ul', { class: 'subtask-list' });
-        task.subtasks.forEach((st) => {
-            const subLi = el('li', { class: `subtask-item ${st.done ? 'is-done' : ''}` });
-            const scb = el('input', {
-                type: 'checkbox',
-                class: 'checkbox',
-                ...(st.done ? { checked: true } : {}),
-                onchange: (e) => {
-                    // 列表里直接 toggle 子任务（绕开草稿）— 一键勾选是快速操作
-                    const t = getState().tasks.find((x) => x.id === task.id);
-                    if (!t) return;
-                    const subtasks = (t.subtasks || []).map((s) => s.id === st.id ? { ...s, done: e.target.checked } : s);
-                    updateTask(task.id, { subtasks });
-                },
-                onclick: (e) => e.stopPropagation(),
+// 弹层只编辑选中的字段。确认时根据当前任务重新取值。
+function sheet(title, content, onSubmit) {
+    ui.sheet.querySelector('h2').textContent = title;
+    ui.options.innerHTML = content;
+    const form = ui.options.querySelector('form');
+    if (form)
+        form.onsubmit = (e) => {
+            e.preventDefault();
+            const data = Object.fromEntries(new FormData(form));
+            ui.sheet.close();
+            onSubmit(data);
+        };
+    if (!ui.sheet.open) ui.sheet.showModal();
+    ui.options.querySelector('[autofocus]')?.focus();
+}
+function promptText(title, initial, save, allowEmpty = false) {
+    sheet(
+        title,
+        `<form><input name="text" ${allowEmpty ? '' : 'required'} autofocus aria-label="${esc(title)}" value="${esc(initial)}"><button class="primary-btn">确定</button></form>`,
+        ({ text }) => {
+            if (allowEmpty || text.trim()) save(text.trim());
+        },
+    );
+}
+function dateSheet(t, save) {
+    sheet(
+        '截止时间',
+        `<form>
+ <div class="line">${[0, 1, 2].map((n) => btn('pick', dateLabel(iso(n)), null, iso(n))).join('')}</div>
+ <label>日期<input name="date" type="date" value="${esc(t.dueDate)}"></label>
+ <label>时间<input name="time" type="time" value="${esc(t.dueTime)}"></label>
+ <div class="line">${btn('unset', '移除日期')}<button class="primary-btn">确定</button></div></form>`,
+        ({ date, time }) => save({ dueDate: date || (time ? iso() : null), dueTime: time || null }),
+    );
+    ui.options.querySelector('[data-act=unset]').onclick = () => {
+        ui.sheet.close();
+        save({ dueDate: null, dueTime: null });
+    };
+}
+function choices(title, items, choose) {
+    sheet(title, items.map((label, i) => btn('choice', label, null, i)).join(''));
+    ui.options.querySelectorAll('button').forEach(
+        (b, i) =>
+            (b.onclick = () => {
+                ui.sheet.close();
+                choose(i);
+            }),
+    );
+}
+
+let quickOverrides = {};
+function analyzeInput() {
+    return analyzeQuickAdd(
+        ui.quickAddInput.value,
+        new Date(),
+        quickOverrides.dueDate === null,
+    );
+}
+function parsed({ spans, ...draft } = analyzeInput()) {
+    if (draft.dueTime && !draft.dueDate) draft.dueDate = iso();
+    if (!draft.dueDate && view.key === 'today') draft.dueDate = iso();
+    if (!draft.priority && view.key === 'important') draft.priority = 3;
+    if (quickOverrides.literal)
+        return {
+            title: ui.quickAddInput.value.trim(),
+            tags: [],
+            priority: 0,
+            dueDate: quickOverrides.dueDate ?? null,
+            dueTime: quickOverrides.dueTime ?? null,
+        };
+    return { ...draft, ...quickOverrides };
+}
+// 只在输入框背后绘制阴影，保留原生光标、选区和输入法行为。
+function alignMarks() {
+    ui.timeMarks.style.transform = `translateX(${-ui.quickAddInput.scrollLeft}px)`;
+}
+function preview() {
+    const analysis = analyzeInput();
+    const t = parsed(analysis);
+    const raw = ui.quickAddInput.value;
+    ui.timeMarks.replaceChildren();
+    let cursor = 0;
+    if (!quickOverrides.literal) {
+        for (const { start, end } of analysis.spans) {
+            const mark = document.createElement('mark');
+            mark.textContent = raw.slice(start, end);
+            ui.timeMarks.append(raw.slice(cursor, start), mark);
+            cursor = end;
+        }
+    }
+    alignMarks();
+    const tokens = [];
+    if (t.dueDate) tokens.push(btn('quickDate', '修改日期', esc(due(t))) + btn('noDate', '取消日期', '×'));
+    if (t.priority) tokens.push(btn('quickPriority', '修改优先级', levels[t.priority] + '优先级'));
+    if (t.tags.length) tokens.push(btn('quickTags', '修改标签', esc(t.tags.map((x) => '#' + x).join(' '))));
+    if (ui.quickAddInput.value && tokens.length) tokens.push(btn('literal', '保留原文'));
+    if (quickOverrides.literal) tokens.push(btn('reset', '恢复识别'));
+    ui.chips.innerHTML = tokens.join('');
+}
+function submit(e) {
+    e.preventDefault();
+    const t = parsed();
+    if (!t.title) {
+        if (ui.quickAddInput.value.trim()) window.flash('请补充任务标题，或选择保留原文');
+        ui.quickAddInput.focus();
+        return;
+    }
+    const groups = getState().groups;
+    const groupId = group(view.key)?.id || groups.find((g) => g.name === '收件箱')?.id || addGroup('收件箱');
+    addTask({ ...t, groupId });
+    ui.quickAddInput.value = '';
+    quickOverrides = {};
+    preview();
+    ui.quickAddInput.focus();
+    window.flash(
+        '已添加到' +
+            (!t.dueDate
+                ? '未安排'
+                : t.dueDate < iso()
+                  ? '已逾期'
+                  : t.dueDate === iso()
+                    ? '今天'
+                    : '即将到来'),
+    );
+}
+function composer(on) {
+    document.body.classList.toggle('adding', on);
+    ui.shade.hidden = !on;
+    if (on) {
+        ui.quickAddInput.focus();
+        preview();
+    } else ui.quickAddInput.blur();
+}
+function search() {
+    composer(false);
+    open(null);
+    ui.searchBox.hidden = false;
+    ui.searchInput.focus();
+    ui.content.scrollTop = 0;
+}
+
+let target;
+function click(e) {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const { act, value } = b.dataset;
+    const id = b.closest('.task-item')?.dataset.taskId ?? (ui.sheet.contains(b) ? target : view.id);
+    flushText();
+    const t = task(id);
+    const groups = getState().groups;
+    const subs = t?.subtasks || [];
+    const apply = (fields, msg) => edit(task(id), fields, msg);
+    const setQuick = (fields) => {
+        quickOverrides = { ...quickOverrides, ...fields };
+        preview();
+        ui.quickAddInput.focus();
+    };
+    switch (act) {
+        case 'undoText': {
+            if (lastText?.id === id && t[lastText.key] === lastText.value) {
+                const { key, previous } = lastText;
+                lastText = null;
+                updateTask(id, { [key]: previous });
+            }
+            break;
+        }
+        case 'view':
+            navigate(value);
+            break;
+        case 'open':
+            open(id);
+            break;
+        case 'close':
+            open(null);
+            break;
+        case 'fold': {
+            const narrow = ui.sidebar.clientWidth < 120;
+            document.body.classList.toggle('folded', !narrow);
+            document.body.classList.toggle('expanded', narrow);
+            break;
+        }
+        case 'settings':
+            ui.extra.innerHTML = ['week', 'important', 'done']
+                .map((k) => navItem(k, views[k], icon(k)))
+                .join('');
+            if (!getToken()) ui.syncStatus.querySelector('.sync-label').textContent = '登录以同步';
+            ui.preferences.showModal();
+            break;
+        case 'cancel':
+            b.closest('dialog').close();
+            break;
+        case 'search':
+            search();
+            break;
+        case 'clear':
+            ui.searchInput.value = view.search = '';
+            ui.searchBox.hidden = true;
+            list();
+            break;
+        case 'plus':
+            composer(true);
+            break;
+        case 'dismiss':
+            composer(false);
+            break;
+        case 'quickDate':
+            dateSheet(parsed(), setQuick);
+            break;
+        case 'noDate':
+            setQuick({ dueDate: null, dueTime: null });
+            break;
+        case 'quickPriority':
+            choices('优先级', levels, (priority) => setQuick({ priority }));
+            break;
+        case 'quickTags':
+            promptText(
+                '修改标签',
+                parsed().tags.join(' '),
+                (s) => setQuick({ tags: s.split(/[,，#\s]+/).filter(Boolean) }),
+                true,
+            );
+            break;
+        case 'literal':
+            quickOverrides = { literal: true };
+            preview();
+            ui.quickAddInput.focus();
+            break;
+        case 'reset':
+            quickOverrides = {};
+            preview();
+            ui.quickAddInput.focus();
+            break;
+        case 'groups':
+            sheet('我的清单', groupItems() + btn('new', '＋ 新建清单'));
+            break;
+        case 'new':
+            promptText('新建清单', '', (name) => navigate(addGroup(name, '#07836d')));
+            break;
+        case 'manage':
+            sheet(
+                group(value).name,
+                btn('rename', '重命名', null, value) + btn('removeGroup', '删除清单', null, value, 'late'),
+            );
+            break;
+        case 'rename':
+            promptText('重命名清单', group(value).name, (name) => renameGroup(value, name));
+            break;
+        case 'removeGroup': {
+            const count = getState().tasks.filter((t) => t.groupId === value).length;
+            if (groups.length === 1) {
+                sheet('无法删除', '至少保留一个清单');
+                break;
+            }
+            sheet(
+                '删除清单？',
+                `<p>「${esc(group(value).name)}」和其中的 ${count} 项任务将一并删除。</p>${btn('confirmRemove', '确认删除', null, value, 'danger-btn')}${btn('cancel', '取消')}`,
+            );
+            break;
+        }
+        case 'confirmRemove':
+            ui.sheet.close();
+            deleteGroup(value);
+            break;
+        case 'toggle':
+            if (view.id === id && matchMedia('(max-width:720px)').matches) view.id = null;
+            apply({ done: !t.done }, t.done ? '已恢复任务' : '已完成任务');
+            break;
+        case 'actions':
+            target = id;
+            sheet(
+                t.title,
+                [
+                    ['date', '截止时间'],
+                    ['priority', '优先级'],
+                    ['move', '移动到清单'],
+                    ['copy', '复制任务'],
+                    ['delete', '删除任务'],
+                ]
+                    .map(([k, v]) => btn(k, v, null, '', k === 'delete' ? 'late' : ''))
+                    .join(''),
+            );
+            break;
+        case 'pick':
+            ui.options.querySelector('[name=date]').value = value;
+            break;
+        case 'date':
+            dateSheet(t, (fields) => {
+                if (fields.dueDate === t.dueDate && fields.dueTime === t.dueTime) return;
+                apply({ ...fields, notifiedAt: null }, '已移至' + dateLabel(fields.dueDate));
             });
-            const sTitle = el('span', { class: 'subtask-title' }, st.title);
-            subLi.appendChild(scb);
-            subLi.appendChild(sTitle);
-            subList.appendChild(subLi);
-        });
-        body.appendChild(subList);
+            break;
+        case 'priority':
+            choices('优先级', levels, (n) => apply({ priority: n }));
+            break;
+        case 'move':
+            choices(
+                '移动到清单',
+                groups.map((g) => g.name),
+                (i) =>
+                    apply(
+                        { groupId: groups[i].id, order: getState().tasks.length },
+                        '已移至' + groups[i].name,
+                    ),
+            );
+            break;
+        case 'copy':
+            ui.sheet.close();
+            addTask({
+                ...t,
+                notifiedAt: null,
+                subtasks: subs.map((s) => ({ ...s, id: uid('s'), done: false })),
+            });
+            window.flash('已复制任务');
+            break;
+        case 'delete':
+            ui.sheet.close();
+            deleteTask(id);
+            window.flash('已删除任务', () => {
+                if (!task(id) && group(t.groupId)) patch((s) => ({ tasks: [...s.tasks, t] }));
+            });
+            break;
+        case 'subCheck':
+            apply({ subtasks: subs.map((s, i) => (i === +value ? { ...s, done: !s.done } : s)) });
+            break;
+        case 'subEdit':
+            promptText('编辑子任务', subs[value].title, (title) =>
+                apply({ subtasks: subs.map((s, i) => (i === +value ? { ...s, title } : s)) }),
+            );
+            break;
+        case 'subDelete':
+            apply({ subtasks: subs.filter((_, i) => i !== +value) }, '已删除子任务');
+            break;
+        case 'preview': {
+            const notes = ui.detailBody.querySelector('[data-field=notes]');
+            const box = document.querySelector('#preview');
+            box.innerHTML = renderMarkdown(t.notes || '暂无备注');
+            notes.hidden = !notes.hidden;
+            box.hidden = !notes.hidden;
+            b.textContent = notes.hidden ? '编辑' : '预览';
+            break;
+        }
     }
-
-    return li;
 }
-
-// ============ 详情面板（草稿驱动）============
-
-function renderDetail() {
-    // 选择器弹层挂在 body 上，详情重绘后锚点已失效，先关掉
-    closePopover();
-    ui.detailBody.innerHTML = '';
-    if (!view.draft) return;
-
-    const task = view.draft;
-    const isNew = view.draftMode === 'new';
-
-    // 头部小标题：「新建任务」or 任务标题
-    const headerHint = el('div', { class: 'detail-hint' },
-        isNew ? '新建任务' : '编辑任务',
-    );
-    ui.detailBody.appendChild(headerHint);
-
-    // 标题
-    const titleInput = el('textarea', {
-        class: 'detail-title',
-        placeholder: '任务标题',
-        dataset: { focusKey: 'title' },
-        oninput: (e) => {
-            autoResize(e.target);
-            view.draft.title = e.target.value;
-        },
-    });
-    titleInput.value = task.title;
-    ui.detailBody.appendChild(titleInput);
-    requestAnimationFrame(() => autoResize(titleInput));
-
-    // 优先级
-    const priRow = el('div', { class: 'detail-row' },
-        el('label', {}, '优先级'),
-        el('div', { class: 'priority-picker' },
-            ...[0, 1, 2, 3].map((p) =>
-                el('button', {
-                    class: `priority-btn ${task.priority === p ? 'is-active' : ''}`,
-                    title: ['无', '低', '中', '高'][p],
-                    onclick: () => {
-                        view.draft.priority = p;
-                        renderDetail();
-                    },
-                }, el('span', { class: `priority-dot ${priorityMeta(p)}` })),
-            ),
-        ),
-    );
-    ui.detailBody.appendChild(priRow);
-
-    // 截止日期 / 截止时间：自绘选择器（原生 input[type=date|time] 的弹层
-    // 在深色主题下永远是刺眼白底，无法跟随主题）
-    const datePicker = createDatePicker({
-        value: task.dueDate || null,
-        auto: isNew && !!(task._dueAutoSet || isGroupToday(task.groupId)),
-        onChange: (v) => {
-            view.draft.dueDate = v;
-            datePicker.el.classList.remove('is-auto');
-            view.draft._dueAutoSet = false;
-        },
-    });
-    const timePicker = createTimePicker({
-        value: task.dueTime || null,
-        auto: isNew && !!task.dueTime,
-        onChange: (v) => {
-            view.draft.dueTime = v;
-            timePicker.el.classList.remove('is-auto');
-        },
-    });
-    // 提前提醒分钟数（空 = 用全局默认）
-    const offsetInput = el('input', {
-        type: 'number',
-        class: 'detail-offset',
-        value: task.reminderOffset == null ? '' : String(task.reminderOffset),
-        placeholder: '默认',
-        min: '0',
-        max: '1440',
-        step: '5',
-        dataset: { focusKey: 'offset' },
-        oninput: (e) => {
-            const v = e.target.value.trim();
-            view.draft.reminderOffset = v === '' ? null : Math.max(0, Math.min(1440, Math.round(+v) || 0));
-        },
-    });
-    const dueRow = el('div', { class: 'detail-row' },
-        el('label', {}, '截止'),
-        el('div', { class: 'due-fields' },
-            datePicker.el,
-            timePicker.el,
-            el('span', { class: 'due-offset-wrap' },
-                offsetInput,
-                el('span', { class: 'due-offset-suffix' }, '分钟前'),
-            ),
-        ),
-    );
-    ui.detailBody.appendChild(dueRow);
-
-    // 标签
-    const tagsRow = el('div', { class: 'detail-row' },
-        el('label', {}, '标签'),
-        renderTagsEditor(),
-    );
-    ui.detailBody.appendChild(tagsRow);
-
-    // 子任务
-    const subSection = el('div', { class: 'detail-section' },
-        el('h4', { class: 'detail-section-title' },
-            el('span', {}, '子任务'),
-            el('span', {}, `${task.subtasks?.filter((s) => s.done).length || 0}/${task.subtasks?.length || 0}`),
-        ),
-        renderSubtaskEditor(),
-    );
-    ui.detailBody.appendChild(subSection);
-
-    // 备注
-    const notesSec = el('div', { class: 'detail-section' },
-        el('h4', { class: 'detail-section-title' }, '备注'),
-        el('div', { class: 'notes-tabs' },
-            el('button', {
-                class: `notes-tab ${view.notesTab === 'write' ? 'is-active' : ''}`,
-                onclick: () => { view.notesTab = 'write'; renderDetail(); },
-            }, '编辑'),
-            el('button', {
-                class: `notes-tab ${view.notesTab === 'preview' ? 'is-active' : ''}`,
-                onclick: () => { view.notesTab = 'preview'; renderDetail(); },
-            }, '预览'),
-        ),
-    );
-    const notesArea = el('textarea', {
-        class: 'detail-textarea',
-        placeholder: '支持 Markdown：**粗** *斜* `code` # 标题 - 列表 > 引用 - [ ] 复选框',
-        dataset: { focusKey: 'notes' },
-        oninput: (e) => { view.draft.notes = e.target.value; },
-    });
-    notesArea.value = task.notes || '';
-    if (view.notesTab === 'write') {
-        notesSec.appendChild(notesArea);
-    } else {
-        const html = renderMarkdown(task.notes);
-        const preview = el('div', { class: `markdown-preview ${html ? '' : 'is-empty'}` });
-        preview.textContent = ''; // 用 textContent 清空；预览内容通过 Markdown 元素单独构建
-        // 由于测试禁止使用 .innerHTML 插入用户内容，改用 textContent + 创建元素的方式
-        // 简单预览：直接显示渲染后的 HTML 文本（不解释为 HTML）
-        preview.textContent = html || '空备注';
-        notesSec.appendChild(preview);
+export function initRender(elements) {
+    ui = elements;
+    for (const [act, name] of Object.entries({
+        fold: 'fold',
+        groups: 'groups',
+        settings: 'settings',
+        search: 'search',
+        close: 'close',
+        actions: 'settings',
+        quickDate: 'today',
+    })) {
+        document.querySelector('[data-act=' + act + ']').innerHTML = icon(name);
     }
-    ui.detailBody.appendChild(notesSec);
-
-    // ============ 底部动作区：删除 + 取消 + 保存 ============
-    const actions = el('div', { class: 'detail-actions' },
-        isNew
-            ? el('div', { class: 'detail-actions-left' }, el('span', { class: 'detail-hint-small' }, '未保存的草稿'))
-            :             el('button', {
-                class: 'danger-btn',
-                onclick: async () => {
-                    const ok = await showConfirm('删除这个任务？', { confirmText: '删除', cancelText: '取消', danger: true });
-                    if (!ok) return;
-                    const id = view.draft.id;
-                    deleteTask(id);
-                    discardDraft();
-                    render();
-                },
-            }, '删除任务'),
-        el('div', { class: 'detail-actions-right' },
-            el('button', {
-                class: 'ghost-btn',
-                onclick: discardDraft,
-            }, '取消'),
-            el('button', {
-                class: 'primary-btn',
-                onclick: commitDraft,
-            }, isNew ? '保存' : '保存'),
-        ),
-    );
-    ui.detailBody.appendChild(actions);
-}
-
-function renderTagsEditor() {
-    const wrap = el('div', { class: 'detail-tags' });
-    (view.draft.tags || []).forEach((tag) => {
-        wrap.appendChild(el('span', { class: 'tag-pill' }, tag,
-            el('button', {
-                onclick: () => {
-                    view.draft.tags = view.draft.tags.filter((t) => t !== tag);
-                    renderDetail();
-                },
-            }, '×'),
-        ));
-    });
-    const input = el('input', {
-        type: 'text',
-        placeholder: '+ 标签',
-        dataset: { focusKey: 'tags' },
-        onkeydown: (e) => {
-            if (e.key === 'Enter' || e.key === ',') {
-                e.preventDefault();
-                const v = input.value.trim().replace(/^#/, '');
-                if (!v) return;
-                if (view.draft.tags.includes(v)) { input.value = ''; return; }
-                view.draft.tags.push(v);
-                renderDetail();
-            } else if (e.key === 'Backspace' && !input.value && view.draft.tags.length) {
-                view.draft.tags.pop();
-                renderDetail();
-            }
-        },
-    });
-    wrap.appendChild(input);
-    return wrap;
-}
-
-function renderSubtaskEditor() {
-    const list = el('ul', { class: 'subtask-list' });
-    (view.draft.subtasks || []).forEach((st) => {
-        const li = el('li', { class: `subtask-item ${st.done ? 'is-done' : ''}` });
-        const cb = el('input', {
-            type: 'checkbox', class: 'checkbox',
-            ...(st.done ? { checked: true } : {}),
-            onchange: (e) => {
-                st.done = e.target.checked;
-                renderDetail();
-            },
+    ui.settingsBtn.innerHTML = icon('gear') + '<span>设置与同步</span>';
+    ui.content.querySelector('[data-act=settings]').innerHTML = icon('settings');
+    document.addEventListener('click', click);
+    ui.quickAddInput.addEventListener('focus', preview);
+    ui.quickAddInput.addEventListener('scroll', alignMarks);
+    for (const dlg of [ui.sheet, ui.preferences])
+        dlg.addEventListener('click', (e) => {
+            const box = dlg.getBoundingClientRect();
+            if (
+                e.target === dlg &&
+                (e.clientX < box.left ||
+                    e.clientX > box.right ||
+                    e.clientY < box.top ||
+                    e.clientY > box.bottom)
+            )
+                dlg.close();
         });
-        const title = el('input', {
-            type: 'text', value: st.title,
-            style: { border: 'none', outline: 'none', background: 'transparent', flex: '1', font: 'inherit', color: 'var(--text-soft)' },
-            oninput: (e) => { st.title = e.target.value; },
-        });
-        const del = el('button', {
-            class: 'group-action',
-            onclick: () => {
-                view.draft.subtasks = view.draft.subtasks.filter((s) => s.id !== st.id);
-                renderDetail();
-            },
-        }, '×');
-        li.appendChild(cb);
-        li.appendChild(title);
-        li.appendChild(del);
-        list.appendChild(li);
-    });
-    const addBtn = el('button', {
-        class: 'ghost-btn',
-        style: { marginTop: '6px', fontSize: '12px' },
-        onclick: async () => {
-            const t = await showPrompt('子任务标题', { title: '新建子任务', placeholder: '输入子任务标题' });
-            if (t && t.trim()) {
-                view.draft.subtasks.push({ id: uid('s'), title: t.trim(), done: false });
-                renderDetail();
+    ui.searchInput.oninput = (e) => {
+        view.search = e.target.value.trim();
+        list();
+    };
+    ui.quickAddInput.oninput = () => {
+        if (!ui.quickAddInput.value) quickOverrides = {};
+        preview();
+    };
+    let composing = false;
+    ui.quickAddInput.addEventListener('compositionstart', () => (composing = true));
+    ui.quickAddInput.addEventListener('compositionend', () => (composing = false));
+    ui.quickAddForm.onsubmit = (e) => (composing ? e.preventDefault() : submit(e));
+    ui.detailBody.oninput = (e) => {
+        const key = e.target.dataset.field;
+        if (!key) return;
+        clearTimeout(timer);
+        pending = { id: view.id, key, input: e.target };
+        ui.saved.textContent = '保存中…';
+        if (!e.isComposing) timer = setTimeout(flushText, 350);
+    };
+    ui.detailBody.onfocusout = (e) => {
+        flushText();
+        if (e.target.dataset.field === 'title' && !e.target.value.trim()) {
+            e.target.value = task(view.id)?.title || '';
+            ui.saved.textContent = '已恢复原标题';
+        }
+    };
+    ui.detailBody.onchange = (e) => {
+        if (e.target.id === 'offset') {
+            const n = e.target.value;
+            const t = task(view.id);
+            const value = n === '' ? null : Math.min(1440, Math.max(0, Math.round(+n)));
+            e.target.value = value ?? '';
+            textOnly = true;
+            try {
+                edit(t, { reminderOffset: value, notifiedAt: null });
+            } finally {
+                textOnly = false;
             }
-        },
-    }, '+ 添加子任务');
-    return el('div', {}, list, addBtn);
+        }
+    };
+    ui.detailBody.onsubmit = (e) => {
+        e.preventDefault();
+        const t = task(view.id);
+        const title = e.target.querySelector('input').value.trim();
+        if (!title) return;
+        edit(t, { subtasks: [...(t.subtasks || []), { id: uid('s'), title, done: false }] }, '已添加子任务');
+        ui.detailBody.querySelector('#subForm input').focus();
+    };
+    document.addEventListener('keydown', (e) => {
+        if (e.isComposing || e.keyCode === 229 || document.querySelector('dialog[open]')) return;
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            search();
+        }
+        if (e.key === 'Escape') {
+            if (!ui.shade.hidden) composer(false);
+            else if (view.id) open(null);
+            else if (!ui.searchBox.hidden) ui.searchBox.querySelector('button').click();
+            else document.activeElement.blur();
+        }
+    });
+    const mobile = matchMedia('(max-width: 720px)');
+    mobile.onchange = () => composer(false);
+    function keyboard() {
+        const vp = window.visualViewport;
+        document.body.style.setProperty(
+            '--keyboard',
+            Math.max(0, window.innerHeight - vp.height - vp.offsetTop) + 'px',
+        );
+    }
+    window.visualViewport?.addEventListener('resize', keyboard);
+    let day = iso();
+    setInterval(() => {
+        if (iso() !== day) {
+            day = iso();
+            navigation();
+            list();
+            preview();
+        }
+    }, 30000);
+    render();
 }
-
-function autoResize(textarea) {
-    textarea.style.height = 'auto';
-    const newHeight = Math.max(36, textarea.scrollHeight);
-    textarea.style.height = newHeight + 'px';
-}
-
-// ============ 暴露视图状态供 drag 模块使用 ============
-
-export function getView() { return view; }
-export function getRenderContext() { return ui; }

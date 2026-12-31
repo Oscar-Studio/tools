@@ -7,7 +7,7 @@
 // ⚠️ datetime.js 本次改过（新增 span 返回值），import 必须带 ?v=，理由见 render.js 顶部。
 // =====================================================
 
-import { parseDateExpression } from './datetime.js?v=2026-10-29a';
+import { parseDateExpression } from './datetime.js?v=2026-12-31c';
 
 const TAG_RE = /#([\p{L}\p{N}_\-]+)/gu;
 
@@ -56,10 +56,11 @@ function stripPriority(text) {
  * 解析快速添加输入。
  * @param {string} raw
  * @param {Date}   [today] 仅测试用，注入「今天」以获得确定性结果
+ * @param {boolean} [ignoreDate] 用户取消识别后保留原始日期文字
  * @returns {{title:string, priority:number, tags:string[], dueDate:string|null,
  *            dueTime:string|null, spans:{start:number,end:number,kind:'date'|'time'}[]}}
  */
-export function analyzeQuickAdd(raw, today = new Date()) {
+export function analyzeQuickAdd(raw, today = new Date(), ignoreDate = false) {
     // 注意：这里**不** trim 输入。spans 要能直接用于切原始输入串做高亮，
     // 一旦先 trim，坐标就会和输入框里的真实文本错开。
     // 空白由 stripRanges 统一折叠、标题两端由它 trim 掉。
@@ -71,7 +72,7 @@ export function analyzeQuickAdd(raw, today = new Date()) {
     const { tags, spans: tagSpans, masked } = maskTags(text);
 
     // 2) 日期 + 时间（在同一坐标系里定位）
-    const r = parseDateExpression(masked, today);
+    const r = ignoreDate ? {} : parseDateExpression(masked, today);
     const spans = [];
     if (r.dateSpan) spans.push({ start: r.dateSpan[0], end: r.dateSpan[1], kind: 'date' });
     if (r.timeSpan) spans.push({ start: r.timeSpan[0], end: r.timeSpan[1], kind: 'time' });

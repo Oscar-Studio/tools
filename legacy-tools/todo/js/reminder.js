@@ -91,6 +91,7 @@ function fireNotification(task) {
 }
 
 function tick({ getState, markNotified, getPrefs }) {
+    if (Notification.permission !== "granted") return;
     const now = Date.now();
     const state = getState();
     if (!state || !Array.isArray(state.tasks)) return;
