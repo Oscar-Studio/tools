@@ -7,7 +7,7 @@
 // ⚠️ datetime.js 本次改过（新增 span 返回值），import 必须带 ?v=，理由见 render.js 顶部。
 // =====================================================
 
-import { parseDateExpression } from './datetime.js?v=2026-12-31d';
+import { parseDateExpression } from './datetime.js?v=2027-01-02f';
 
 const TAG_RE = /#([\p{L}\p{N}_\-]+)/gu;
 

@@ -15,7 +15,11 @@ function getCookie(name) {
 }
 
 function readLs(key) {
-    try { return localStorage.getItem(key); } catch { return null; }
+    try {
+        return localStorage.getItem(key);
+    } catch {
+        return null;
+    }
 }
 
 function isTokenExpired(token) {
@@ -26,21 +30,31 @@ function isTokenExpired(token) {
         const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
         if (!payload.exp) return true;
         return Date.now() >= payload.exp * 1000;
-    } catch { return true; }
+    } catch {
+        return true;
+    }
 }
 
 export function getToken() {
     const cookieToken = getCookie('userToken');
-    if (cookieToken) return cookieToken;
-    const lsToken = readLs('ai_token');
-    if (lsToken && !isTokenExpired(lsToken)) return lsToken;
-    return null;
+    return cookieToken && !isTokenExpired(cookieToken) ? cookieToken : null;
+}
+
+export function account() {
+    const token = getToken();
+    if (!token) return null;
+    const { data } = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return { id: String(data.id ?? data.user_id), guest: data.kind === 'guest' || !!data.is_guest };
 }
 
 export function getUser() {
     const raw = readLs('ai_user');
     if (!raw) return null;
-    try { return JSON.parse(raw); } catch { return null; }
+    try {
+        return JSON.parse(raw);
+    } catch {
+        return null;
+    }
 }
 
 export function isLoggedIn() {
@@ -74,7 +88,10 @@ export async function logout() {
     } catch {
         document.cookie = 'userToken=; max-age=0; path=/; domain=.oscarstudio.cn';
     }
-    try { localStorage.removeItem('ai_token'); localStorage.removeItem('ai_user'); } catch {}
+    try {
+        localStorage.removeItem('ai_token');
+        localStorage.removeItem('ai_user');
+    } catch {}
     notifyChange();
 }
 

@@ -816,3 +816,8 @@ dialog header button,
         transition: none !important;
     }
 }
+
+#detailBody .focus-tools {display:flex;gap:6px;align-items:center;padding:4px 0 10px;flex-wrap:wrap}
+#detailBody .focus-tools button {width:auto;font-size:12px;min-height:34px;border-radius:10px;padding:5px 9px;background:color-mix(in srgb,currentColor 6%,transparent)}
+#detailBody .focus-tools [data-act=focus] {color:#fff;background:#d84e35}
+#userButtonContainer .login-register-btn{color:inherit;background:transparent;border:1px solid currentColor;padding:7px 12px}

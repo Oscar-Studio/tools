@@ -9,29 +9,30 @@
 //        只加一部分会出现两份 render.js，drag.js 拿到的那份 ui 还是空的，
 //        initDrag() 抛错会中断 init()，主题/通知/同步全失效。
 //     2) 部署时把 index.html 与全部 import 的版本号一起改。
-//   当前版本：2026-12-31d
+//   当前版本：2027-01-02f
 // =====================================================
 
-import { subscribe, replaceState, getState, setTheme, updateTask } from './store.js?v=2026-12-31d';
-import { initRender, render, flushText } from './render.js?v=2026-12-31d';
-import { initDrag } from './drag.js?v=2026-12-31d';
-import { getToken, isLoggedIn, onLoginChange, loginRedirect } from './auth.js?v=2026-12-31d';
+import { subscribe, replaceState, getState, setTheme, updateTask } from './store.js?v=2027-01-02f';
+import { initRender, render, flushText } from './render.js?v=2027-01-02f';
+import { initDrag } from './drag.js?v=2027-01-02f';
+import { getToken, account, isLoggedIn, onLoginChange, loginRedirect } from './auth.js?v=2027-01-02f';
 import {
     pull,
+    focus,
+    accept,
     pushDebounced,
     pushNow,
     busy,
     unsent,
-    clearMarker,
     onSyncStatus,
-} from './sync.js?v=2026-12-31d';
-import { maybePromptImport } from './migrate.js?v=2026-12-31d';
+} from './sync.js?v=2027-01-02f';
+import { maybePromptImport } from './migrate.js?v=2027-01-02f';
 import {
     initReminder,
     getNotificationPermission,
     requestNotificationPermission,
-} from './reminder.js?v=2026-12-31d';
-import { loadReminderPrefs, getReminderPrefs, initReminderSettings } from './settings.js?v=2026-12-31d';
+} from './reminder.js?v=2027-01-02f';
+import { loadReminderPrefs, getReminderPrefs, initReminderSettings } from './settings.js?v=2027-01-02f';
 
 // ============ 抓取 DOM ============
 
@@ -102,40 +103,25 @@ async function refresh(manual = false) {
         await pushNow();
         return;
     }
+    const revision = focus.revision;
     const before = getState();
     const token = getToken();
     try {
         const cloud = await pull();
         flushText();
         if (token !== getToken() || busy()) return;
-        if (cloud && (cloud.groups.length || cloud.tasks.length)) {
-            const local = getState();
-            if (unsent(local) && local.updatedAt !== cloud.updatedAt) {
-                ui.conflict.oncancel = (e) => e.preventDefault();
-                ui.useCloud.onclick = () => {
-                    ui.conflict.close();
-                    if (token !== getToken()) return;
-                    clearMarker(local);
-                    replaceState(cloud);
-                };
-                ui.useLocal.onclick = () => {
-                    ui.conflict.close();
-                    if (token !== getToken()) return;
-                    pushDebounced(getState());
-                    pushNow();
-                };
-                ui.conflict.showModal();
-                await new Promise((resolve) =>
-                    ui.conflict.addEventListener('close', resolve, { once: true }),
-                );
-                return;
-            }
-            if (before !== local) return;
-            clearMarker(local);
-            replaceState(cloud);
-            if (manual) flash('已从云端加载');
-        } else if (before === getState() && before.tasks.length) maybePromptImport();
-        else if (manual) flash('云端暂无数据');
+        if (before !== getState()) return;
+        if (unsent(before)) {
+            pushDebounced(before);
+            await pushNow();
+            return;
+        }
+        if (!manual && revision === focus.revision && !account()?.guest) return;
+        accept(focus);
+        if (cloud) replaceState(cloud);
+        else if (before.tasks.length) maybePromptImport();
+        else render();
+        if (manual) flash('已从云端加载');
     } catch {
         flash('同步失败，保留本地内容');
     }
@@ -193,11 +179,65 @@ function init() {
         applyTheme(state.theme);
         render(meta);
     });
-    onLoginChange(({ loggedIn }) => {
-        if (loggedIn) refresh();
-        else applySyncStatus({ status: 'local' });
+    const token = getToken();
+    let events;
+    function checkAccount() {
+        if (token !== getToken()) {
+            events?.close();
+            location.reload();
+            return false;
+        }
+        return true;
+    }
+    window.addEventListener('todo:replace', (e) => {
+        if (
+            e.detail &&
+            checkAccount() &&
+            !document.activeElement.matches('input:not(#quickAddInput),textarea')
+        )
+            replaceState(e.detail);
     });
+    onLoginChange(checkAccount);
+    setInterval(checkAccount, 2000);
     const ready = isLoggedIn() ? refresh() : Promise.resolve();
+    if (token && !account()?.guest) {
+        let stale = false,
+            ticks = 0;
+        window.addEventListener('todo:stale', () => {
+            stale = true;
+            document.activeElement.addEventListener('blur', () => setTimeout(() => refresh(true), 100), {
+                once: true,
+            });
+        });
+        const update = () => {
+            if (
+                !checkAccount() ||
+                !stale ||
+                busy() ||
+                document.activeElement.matches('input:not(#quickAddInput),textarea')
+            )
+                return;
+            stale = false;
+            refresh();
+        };
+        events = new EventSource('https://api.oscarstudio.cn/api/todos/events', { withCredentials: true });
+        events.onmessage = (e) => {
+            if (e.data === 'ready' || Number(e.data) > focus.revision) {
+                stale = true;
+                setTimeout(update, 150);
+            }
+        };
+        setInterval(() => {
+            if (!document.hidden) {
+                if (events.readyState !== 1 || ++ticks % 6 === 0) stale = true;
+                update();
+            }
+        }, 5000);
+        window.addEventListener('focus', () => {
+            stale = true;
+            update();
+        });
+    }
     function flush() {
         flushText();
         if (isLoggedIn()) pushNow();

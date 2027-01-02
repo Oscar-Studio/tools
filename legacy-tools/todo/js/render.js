@@ -8,10 +8,11 @@ import {
     addTask,
     updateTask,
     deleteTask,
-} from './store.js?v=2026-12-31d';
-import { analyzeQuickAdd } from './quickadd.js?v=2026-12-31d';
-import { renderMarkdown } from './markdown.js?v=2026-12-31d';
-import { getToken } from './auth.js?v=2026-12-31d';
+} from './store.js?v=2027-01-02f';
+import { analyzeQuickAdd } from './quickadd.js?v=2027-01-02f';
+import { renderMarkdown } from './markdown.js?v=2027-01-02f';
+import { focus, launch } from './sync.js?v=2027-01-02f';
+import { getToken, account } from './auth.js?v=2027-01-02f';
 
 let ui;
 const view = { key: 'overview', search: '', id: null };
@@ -127,9 +128,55 @@ function navigation() {
 function check(t) {
     return btn('toggle', t.done ? '恢复任务' : '完成任务', t.done ? '✓' : '', '', 'check');
 }
+let indexedHistory, totals;
+function progress(t, sub) {
+    if (indexedHistory !== focus.history) {
+        indexedHistory = focus.history;
+        totals = new Map();
+        for (const row of indexedHistory)
+            for (const part of row.parts) {
+                if (!part.task) continue;
+                const ms = part.to - part.from;
+                totals.set(part.task, (totals.get(part.task) || 0) + ms);
+                if (part.sub)
+                    totals.set(
+                        part.task + '/' + part.sub,
+                        (totals.get(part.task + '/' + part.sub) || 0) + ms,
+                    );
+            }
+    }
+    const minutes = (totals.get(sub ? t.id + '/' + sub.id : t.id) || 0) / 60000;
+    const estimate = (sub || t).estimate;
+    return minutes || estimate
+        ? Math.round(minutes * 10) / 10 +
+              (estimate ? ' / ' + estimate : '') +
+              ' 分钟 · 折合 ' +
+              +(minutes / 25).toFixed(2) +
+              ' 个番茄'
+        : '';
+}
+function focusButtons(t, i) {
+    if (!getToken() || account()?.guest) return '';
+    const sub = t.subtasks?.[i];
+    const running = focus.clock;
+    const linked =
+        running &&
+        !running.mode &&
+        (running.since || running.elapsed) &&
+        running.target?.task === t.id &&
+        (running.target.sub || '') === (sub?.id || '');
+    const label = progress(t, sub);
+    return (
+        '<div class="focus-tools">' +
+        btn('focus', linked ? '查看专注' : '开始专注', linked ? '◉ 查看专注' : '▶ 专注', i) +
+        btn('estimate', '预计时长', esc(label || '＋ 预计时长'), i) +
+        '</div>'
+    );
+}
 function taskTitle(t) {
     const subs = t.subtasks || [];
     const meta = [
+        progress(t),
         !group(view.key) && group(t.groupId)?.name !== '收件箱' ? group(t.groupId)?.name : '',
         subs.length ? `${subs.filter((s) => s.done).length}/${subs.length} 子任务` : '',
         ...(t.tags || []).slice(0, 2).map((x) => '#' + x),
@@ -254,13 +301,14 @@ function detail(t) {
     const subs = t.subtasks || [];
     ui.saved.textContent = t.done ? '已完成' : '已保存';
     ui.detailBody.innerHTML = `<div class="line ${t.done ? 'completed' : ''}">${check(t)}<textarea rows="2" data-field="title" aria-label="任务标题">${esc(t.title)}</textarea></div>
+ ${focusButtons(t)}
  ${btn('move', '清单', '清单<span>' + esc(group(t.groupId)?.name || '未分组') + '</span>')}
  ${btn('date', '截止时间', '截止时间<span>' + esc(due(t)) + '</span>')}
  ${btn('priority', '优先级', '优先级<span>' + levels[t.priority || 0] + '</span>')}
  <label>提前提醒<input type="number" min="0" max="1440" placeholder="默认" value="${esc(t.reminderOffset)}" id="offset">分钟</label>
  <label>标签<input data-field="tags" placeholder="用空格分隔" value="${esc((t.tags || []).join(' '))}"></label>
  <h3>子任务<small>${subs.filter((s) => s.done).length}/${subs.length}</small></h3>
- ${subs.map((s, i) => `<div class="line ${s.done ? 'completed' : ''}">${btn('subCheck', '切换子任务', s.done ? '✓' : '', i, 'check')}${btn('subEdit', s.title, null, i, 'title')}${btn('subDelete', '删除子任务', '×', i)}</div>`).join('')}
+ ${subs.map((s, i) => `<div class="line ${s.done ? 'completed' : ''}">${btn('subCheck', '切换子任务', s.done ? '✓' : '', i, 'check')}${btn('subEdit', s.title, null, i, 'title')}${btn('subDelete', '删除子任务', '×', i)}</div>${focusButtons(t, i)}`).join('')}
  <form id="subForm" class="line"><input aria-label="添加子任务" placeholder="添加子任务"><button aria-label="添加子任务">＋</button></form>
  <header><h3>备注</h3>${btn('preview', '预览')}</header>
  <textarea rows="5" data-field="notes" aria-label="备注" placeholder="添加备注，支持 Markdown">${esc(t.notes)}</textarea><div id="preview" hidden></div>`;
@@ -368,11 +416,7 @@ function choices(title, items, choose) {
 
 let quickOverrides = {};
 function analyzeInput() {
-    return analyzeQuickAdd(
-        ui.quickAddInput.value,
-        new Date(),
-        quickOverrides.dueDate === null,
-    );
+    return analyzeQuickAdd(ui.quickAddInput.value, new Date(), quickOverrides.dueDate === null);
 }
 function parsed({ spans, ...draft } = analyzeInput()) {
     if (draft.dueTime && !draft.dueDate) draft.dueDate = iso();
@@ -473,7 +517,36 @@ function click(e) {
         preview();
         ui.quickAddInput.focus();
     };
+    const active = focus.clock;
+    const link = active?.target;
+    if (
+        link &&
+        !active.mode &&
+        (active.since || active.elapsed) &&
+        ((act === 'delete' && id === link.task) ||
+            (act === 'subDelete' && subs[value]?.id === link.sub) ||
+            (act === 'confirmRemove' && task(link.task)?.groupId === value))
+    ) {
+        ui.sheet.close();
+        return window.flash('正在专注，请先结束或切换任务');
+    }
     switch (act) {
+        case 'focus':
+            return launch(t, subs[value]);
+        case 'estimate': {
+            const item = subs[value] || t;
+            const raw = prompt('预计投入多少分钟？输入 0 清除', item.estimate || '');
+            if (raw === null) return;
+            const estimate = Number(raw);
+            if (!Number.isInteger(estimate) || estimate < 0 || estimate > 100000)
+                return window.flash('请输入有效分钟数');
+            apply(
+                item === t
+                    ? { estimate }
+                    : { subtasks: subs.map((s) => (s === item ? { ...s, estimate } : s)) },
+            );
+            break;
+        }
         case 'undoText': {
             if (lastText?.id === id && t[lastText.key] === lastText.value) {
                 const { key, previous } = lastText;

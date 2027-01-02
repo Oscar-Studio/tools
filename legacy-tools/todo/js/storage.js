@@ -3,7 +3,9 @@
 // 仅在浏览器环境运行
 // =====================================================
 
-const KEY = 'oscar.todo.v1';
+import { account } from './auth.js?v=2027-01-02f';
+const who = account();
+export const KEY = 'oscar.todo.v1' + (who ? '.' + (who.guest ? 'guest' : 'user') + '.' + who.id : '');
 
 export function loadLocal() {
     try {
@@ -29,5 +31,7 @@ export function saveLocal(todos) {
 }
 
 export function clearLocal() {
-    try { localStorage.removeItem(KEY); } catch {}
+    try {
+        localStorage.removeItem(KEY);
+    } catch {}
 }

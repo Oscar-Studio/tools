@@ -20,7 +20,7 @@
         <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
         <title>待办清单 在线工具 | Oscar Studio 实用工具</title>
         <link rel="icon" href="/favicon.ico" type="image/x-icon" />
-        <link rel="stylesheet" href="./styles.css?v=2026-12-31d" />
+        <link rel="stylesheet" href="./styles.css?v=2027-01-02f" />
     </head>
     <body data-theme="light">
         <main class="layout">
@@ -103,6 +103,7 @@
             </div>
         </dialog>
         <dialog id="preferences">
+            <div id="userButtonContainer"></div>
             <header>
                 <h2>更多</h2>
                 <button data-act="cancel" aria-label="关闭">×</button>
@@ -167,6 +168,7 @@
         <!-- 轻提示 -->
         <div id="toast" class="toast" role="status" hidden></div>
 
-        <script type="module" src="./js/app.js?v=2026-12-31d"></script>
+        <script defer src="https://api.oscarstudio.cn/user-button.js"></script>
+        <script type="module" src="./js/app.js?v=2027-01-02f"></script>
     </body>
 </html>
